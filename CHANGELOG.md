@@ -5,6 +5,14 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-09
+
+### Added
+- **M2 書庫管理、串流與閱讀統計**：
+  - **`@siftleaf/shared`**：新增書籍／進度／統計 Zod Schemas 與 `ReadingIdleTimer`（頁籤隱藏與閒置 > 2 分鐘自動暫停計時）。
+  - **`@siftleaf/api`**：實作 `StoragePort` + `InMemoryStorage`、Magic Bytes 與 100MB 檔案驗證、HTTP Range Request（`206 Partial Content` / `416`）、`books` / `tags` / `book_tags` / `reading_sessions` 資料表、`BookService`、`StatsService` 與完整多租戶 IDOR 測試。
+  - **`@siftleaf/web`**：新增 `LibraryView`（Inbox / Later / Archive 流轉與搜尋）與 `StatsDashboard`（今日／本週／本月／累計時長與完讀統計）。
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
