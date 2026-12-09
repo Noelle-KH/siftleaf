@@ -1,16 +1,34 @@
 # Siftleaf
 
+**極致專注的 EPUB / PDF 閱讀器，串連 BYOK AI 輔助與可客製化 Obsidian 知識匯出。**  
 Distraction-free EPUB / PDF reader with BYOK AI assistance and customizable Obsidian export.
 
-## Architecture
+## 核心功能（v1.2.0）
 
-Monorepo managed with `pnpm` Workspaces:
+- **極致專注閱讀體驗（Focus Mode）**：開書預設收合左右側欄，支援 **Light / Dark / Sepia** 三套閱讀主題、**4 色可切換主強調色**、明體／無襯線字體切換，以及預設 **分頁／連續捲動** 閱讀模式。
+- **真實 EPUB 與 PDF 閱讀器**：
+  - EPUB 章節解析（`jszip`）、跨章節全文搜尋與進度自動還原。
+  - PDF 真實渲染（`pdfjs-dist`）、動態目錄（Outline／頁碼）、透明選字層、拖曳區域截圖（`S`）與 AI OCR 辨識。
+  - **整份掃描／圖片 PDF 轉文字檢視（OCR Text View）**：自動依座標重組易讀段落，與原版 PDF 進度雙向同步並自動快取還原。
+- **5 色語意螢光筆與書庫流轉**：自訂 5 色語意標籤名稱與排序、反白選字浮動劃線工具列、側欄依顏色篩選筆記、Inbox / Later / Archive 書庫流程與閒置自動暫停的閱讀時間統計。
+- **BYOK AI 輔助（AES-256-GCM 加密）**：支援 **OpenAI / Gemini / Claude / OpenAI-Compatible**，提供即時選段解釋／翻譯（SSE 串流）、長書 Map-Reduce 摘要、圖片 Vision OCR 與原子卡片拆解；金鑰全程加密儲存，API 僅回傳遮罩。
+- **Obsidian 雙形態匯出**：支援 **形態 A（整書知識筆記，可選章節／語意分組）** 與 **形態 B（原子卡片 `.zip` 打包）**，含截圖相對路徑 `assets/<slug>/fig-01.png` 與即時預覽。
+- **雲端零固定月費架構**：支援 **Cloudflare Pages + Render + Turso (libSQL) + Cloudflare R2** 正式環境轉接器。
 
-- `packages/shared` — Shared Zod schemas, design system constants, reading idle timer, EPUB TextQuote / PDF coordinate helpers, AI Map-Reduce chunking, and Obsidian Markdown renderer.
-- `apps/api` — Fastify + Drizzle ORM (`@libsql/client` SQLite / Turso) backend built with Hexagonal Architecture (Ports & Adapters), multi-tenant `user_id` isolation, AES-256-GCM BYOK encryption, HTTP Range streaming, SSE AI streaming, and JSZip Obsidian packaging.
-- `apps/web` — React 19 + Vite + Tailwind CSS v4 frontend with Light / Dark / Sepia themes, 4 Accent color modes, Focus Mode reader shell, desktop keyboard shortcuts, and live Obsidian export preview.
+## Monorepo 架構
 
-## Quick Start
+```text
+.
+├── packages/shared   # Zod Schemas、設計系統常數、閱讀計時器、定位／座標工具、Map-Reduce 分塊、Obsidian 模板引擎
+├── apps/api          # Fastify + Drizzle ORM（SQLite / Turso）、六角架構 Ports & Adapters、R2 儲存、BYOK AI、Range 串流
+├── apps/web          # React 19 + Vite + Tailwind CSS v4、Focus Mode 閱讀器、EPUB/PDF 渲染、Obsidian 匯出預覽
+├── e2e               # Playwright 完整使用者旅程 E2E 測試（Desktop 1440×900 & Mobile 390×844）
+└── docs              # PRD、設計規格、架構與 API、測試策略、Git 工作流、雲端部署指南
+```
+
+## 本地快速啟動
+
+環境需求：Node.js `>= 22`、`pnpm >= 9`。
 
 ```bash
 pnpm install
@@ -18,21 +36,30 @@ cp .env.example .env
 pnpm dev
 ```
 
-## Quality Gates
+啟動後即可開啟：
+
+- 前端工作台：`http://localhost:5173`
+- 後端 API：`http://localhost:3001`（健康檢查：`/api/health`）
+
+> 本地開發未設定 Google OAuth / R2 金鑰時，會自動使用本地開發登入、`LocalDiskStorage` 與 `FakeAiProvider`，無需外部帳號即可完整測試所有流程。
+
+## 品質閘道與測試
 
 ```bash
-pnpm typecheck
-pnpm lint
-pnpm test
-pnpm test:coverage
-pnpm build
+pnpm typecheck       # TypeScript Strict 型別檢查
+pnpm lint            # ESLint 靜態檢查
+pnpm test            # 單元與整合測試（84 tests）
+pnpm test:coverage   # 覆蓋率門檻檢查（Shared ≥95%、API ≥85%、Web ≥80%）
+pnpm build           # 全專案正式建置
+pnpm test:e2e        # Playwright E2E（Desktop & Mobile，需先啟動 pnpm dev）
 ```
 
-## Documentation
+## 相關文件
 
-- [PRD](docs/01-PRD.md)
-- [Design Spec & Tokens](docs/02-DESIGN-SPEC.md)
-- [Architecture & REST API](docs/03-ARCHITECTURE.md)
-- [Test Plan & TDD Strategy](docs/04-TEST-PLAN.md)
-- [Git Workflow & Release Policy](docs/05-GIT-WORKFLOW.md)
-- [Cloud Deployment Guide](docs/06-DEPLOYMENT.md)
+- [產品需求文件（PRD）](docs/01-PRD.md)
+- [設計規格與 Design Tokens](docs/02-DESIGN-SPEC.md)
+- [系統架構、資料表與 REST API](docs/03-ARCHITECTURE.md)
+- [測試策略與 TDD 規範](docs/04-TEST-PLAN.md)
+- [Git 分支與發版流程](docs/05-GIT-WORKFLOW.md)
+- [雲端部署指南（Cloudflare Pages + Render + Turso + R2）](docs/06-DEPLOYMENT.md)
+- [版本變更紀錄（CHANGELOG）](CHANGELOG.md)
