@@ -5,6 +5,15 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0] - 2026-12-09
+
+### Added
+- **M0 Monorepo 腳手架與工具鏈**：建立 `pnpm` Workspaces（`packages/shared`、`apps/api`、`apps/web`）、TypeScript Strict Mode、ESLint + Prettier、`.env.example` 與 Git Hooks（`simple-git-hooks` + `lint-staged` + Conventional Commits 檢查）。
+- **`@siftleaf/shared` 基礎模組**：建立 Light / Dark / Sepia 主題、4 色 Accent、5 色語意螢光筆常數與通用 Zod Schemas，達成 100% 單元測試覆蓋率。
+- **`@siftleaf/api` 後端基礎**：建立 Fastify + Drizzle ORM（`@libsql/client` SQLite `:memory:`）應用架構與 `GET /api/health` 整合測試。
+- **`@siftleaf/web` 設計系統基礎**：建立 React 19 + Vite + Tailwind CSS v4 專案，匯入完整 CSS Token Variables（三套主題、4 色強調色、5 色語意螢光筆）、主題切換 Context 與 Siftleaf Folded Leaf SVG Logo，並通過元件測試。
+- **AI Agent 開發規範**：建立專案根目錄 `AGENTS.md` 與 `.agents/skills/`（`tdd-feature`、`milestone-release`）。
+
 ## [0.0.1] - 2026-12-08
 
 ### Added
