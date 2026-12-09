@@ -11,6 +11,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
     "@libsql/client": "^0.15.4",
     "@siftleaf/shared": "workspace:*",
     "drizzle-orm": "^0.41.0",
