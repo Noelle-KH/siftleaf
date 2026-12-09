@@ -36,8 +36,10 @@
   - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI`
   - `STORAGE_DRIVER=r2` / `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME`
 
-## 5. 前端靜態站：Cloudflare Pages
+## 5. 前端靜態站：Cloudflare Workers & Pages
+專案根目錄已內建 `wrangler.jsonc`（指定靜態資源目錄 `./apps/web/dist` 與 SPA 路由回退），無論使用新版 **Workers Builds** 或經典 **Cloudflare Pages** 皆可直接從根目錄建置：
+- **Root Directory**：保留預設（專案根目錄）
 - **Build Command**：`pnpm install --frozen-lockfile && pnpm --filter @siftleaf/shared build && pnpm --filter @siftleaf/web build`
-- **Build Output Directory**：`apps/web/dist`
+- **Deploy Command（新版 Workers Builds）**：`npx wrangler deploy`（若使用經典 Pages 則將 **Build Output Directory** 設為 `apps/web/dist`）
 - **環境變數**：
   - `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`
