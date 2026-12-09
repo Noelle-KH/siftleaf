@@ -19,3 +19,19 @@ export {
   ThemeModeSchema,
   type HealthResponse,
 } from "./schemas/common.js";
+
+export {
+  DEFAULT_USER_PREFERENCES,
+  FONT_FAMILIES,
+  FontFamilySchema,
+  HighlightPaletteSchema,
+  PlanTierSchema,
+  UpdatePreferencesInputSchema,
+  UserPreferencesSchema,
+  UserSchema,
+  type FontFamily,
+  type PlanTier,
+  type UpdatePreferencesInput,
+  type User,
+  type UserPreferences,
+} from "./schemas/auth-prefs.js";

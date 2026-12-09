@@ -5,6 +5,14 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-09
+
+### Added
+- **M1 認證、多租戶與個人偏好**：
+  - **`@siftleaf/shared`**：新增 `UserSchema`、`UserPreferencesSchema`、`UpdatePreferencesInputSchema`（`.strict()`）與 5 色語意螢光筆唯一性驗證。
+  - **`@siftleaf/api`**：實作 AES-256-GCM BYOK 加密／遮罩、PKCE S256 工具、Drizzle `users` / `sessions` / `user_preferences` 資料表、`AuthService`、`PreferencesService`、`GET /api/auth/google` + `/callback` + `/me` + `POST /api/auth/logout`、`GET/PATCH /api/preferences` 與跨租戶 IDOR 隔離測試。
+  - **`@siftleaf/web`**：新增 `LoginView`（Google OAuth 登入）與 `PreferencesPanel`（3 主題、4 色強調色、字體、5 色語意螢光筆自訂名稱與排序）。
+
 ## [0.1.0] - 2026-12-09
 
 ### Added
