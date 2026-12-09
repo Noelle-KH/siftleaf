@@ -71,3 +71,23 @@ export {
   type TextMatchRange,
   type TextQuoteSelector,
 } from "./reading/anchors.js";
+
+export { chunkTextByTokens, estimateTokens } from "./ai/chunking.js";
+
+export {
+  AI_PROVIDER_TYPES,
+  AiAssistInputSchema,
+  AiProviderTypeSchema,
+  AiSummarizeInputSchema,
+  AiSynthesizeInputSchema,
+  AtomicCardDraftSchema,
+  MaskedAiConfigSchema,
+  UpsertAiConfigInputSchema,
+  type AiAssistInput,
+  type AiProviderType,
+  type AiSummarizeInput,
+  type AiSynthesizeInput,
+  type AtomicCardDraft,
+  type MaskedAiConfig,
+  type UpsertAiConfigInput,
+} from "./schemas/ai.js";

@@ -4,19 +4,25 @@ import multipart from "@fastify/multipart";
 import type { AppDatabase } from "./db/client.js";
 import { MAX_BOOK_FILE_SIZE_BYTES } from "./domain/file-validation.js";
 import {
+  ByokQuotaGuard,
   SystemClock,
+  type AiProviderPort,
   type ClockPort,
   type OAuthVerifierPort,
+  type QuotaGuardPort,
   type StoragePort,
 } from "./domain/ports.js";
+import { FakeAiProvider } from "./infra/fake-ai-provider.js";
 import { FakeOAuthVerifier } from "./infra/fake-oauth.js";
 import { InMemoryStorage } from "./infra/in-memory-storage.js";
+import { registerAiRoutes } from "./routes/ai.js";
 import { registerAnnotationRoutes } from "./routes/annotations.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBookRoutes } from "./routes/books.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerPreferencesRoutes } from "./routes/preferences.js";
 import { registerStatsRoutes } from "./routes/stats.js";
+import { AiService } from "./services/ai.service.js";
 import { AnnotationService } from "./services/annotation.service.js";
 import { AuthService } from "./services/auth.service.js";
 import { BookService } from "./services/book.service.js";
@@ -27,6 +33,9 @@ export interface AppDependencies {
   db: AppDatabase;
   oauth?: OAuthVerifierPort;
   storage?: StoragePort;
+  aiProvider?: AiProviderPort;
+  quotaGuard?: QuotaGuardPort;
+  masterEncryptionKey?: string;
   clock?: ClockPort;
   appOrigin?: string;
   isProduction?: boolean;
@@ -53,6 +62,13 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const bookService = new BookService(deps.db, storage, clock);
   const statsService = new StatsService(deps.db, clock);
   const annotationService = new AnnotationService(deps.db, storage, clock);
+  const aiService = new AiService(
+    deps.db,
+    deps.aiProvider ?? new FakeAiProvider(),
+    deps.masterEncryptionKey ?? process.env.MASTER_ENCRYPTION_KEY ?? "0".repeat(64),
+    deps.quotaGuard ?? ByokQuotaGuard,
+    clock,
+  );
 
   await registerHealthRoutes(app);
   await registerAuthRoutes(app, {
@@ -64,6 +80,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   await registerBookRoutes(app, { authService, bookService, storage });
   await registerStatsRoutes(app, { authService, statsService });
   await registerAnnotationRoutes(app, { authService, annotationService, storage });
+  await registerAiRoutes(app, { authService, aiService });
 
   return app;
 }
