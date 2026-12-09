@@ -11,11 +11,13 @@ import {
 } from "./domain/ports.js";
 import { FakeOAuthVerifier } from "./infra/fake-oauth.js";
 import { InMemoryStorage } from "./infra/in-memory-storage.js";
+import { registerAnnotationRoutes } from "./routes/annotations.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBookRoutes } from "./routes/books.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerPreferencesRoutes } from "./routes/preferences.js";
 import { registerStatsRoutes } from "./routes/stats.js";
+import { AnnotationService } from "./services/annotation.service.js";
 import { AuthService } from "./services/auth.service.js";
 import { BookService } from "./services/book.service.js";
 import { PreferencesService } from "./services/preferences.service.js";
@@ -50,6 +52,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   const preferencesService = new PreferencesService(deps.db);
   const bookService = new BookService(deps.db, storage, clock);
   const statsService = new StatsService(deps.db, clock);
+  const annotationService = new AnnotationService(deps.db, storage, clock);
 
   await registerHealthRoutes(app);
   await registerAuthRoutes(app, {
@@ -60,6 +63,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   await registerPreferencesRoutes(app, { authService, preferencesService });
   await registerBookRoutes(app, { authService, bookService, storage });
   await registerStatsRoutes(app, { authService, statsService });
+  await registerAnnotationRoutes(app, { authService, annotationService, storage });
 
   return app;
 }

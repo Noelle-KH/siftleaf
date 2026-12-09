@@ -67,6 +67,24 @@ const SCHEMA_STATEMENTS = [
     duration_seconds INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_reading_sessions_user_started ON reading_sessions(user_id, started_at)`,
+  `CREATE TABLE IF NOT EXISTS annotations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    color_key TEXT NOT NULL,
+    chapter_title TEXT,
+    location TEXT NOT NULL,
+    text_quote TEXT,
+    text_prefix TEXT,
+    text_suffix TEXT,
+    crop_rect_json TEXT,
+    image_storage_key TEXT,
+    note_markdown TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_annotations_user_book ON annotations(user_id, book_id, created_at)`,
 ];
 
 export async function initSchema(client: Client): Promise<void> {
