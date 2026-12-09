@@ -39,3 +39,56 @@ export const userPreferences = sqliteTable("user_preferences", {
   highlightPaletteJson: text("highlight_palette_json").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const books = sqliteTable("books", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  author: text("author").notNull().default(""),
+  format: text("format", { enum: ["epub", "pdf"] }).notNull(),
+  status: text("status", { enum: ["inbox", "later", "archive"] })
+    .notNull()
+    .default("inbox"),
+  area: text("area"),
+  storageKey: text("storage_key").notNull(),
+  coverKey: text("cover_key"),
+  fileSizeBytes: integer("file_size_bytes").notNull(),
+  totalPages: integer("total_pages"),
+  progressPercent: real("progress_percent").notNull().default(0),
+  lastLocation: text("last_location"),
+  summaryMarkdown: text("summary_markdown"),
+  lastReadAt: text("last_read_at"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const tags = sqliteTable("tags", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+});
+
+export const bookTags = sqliteTable("book_tags", {
+  bookId: text("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  tagId: text("tag_id")
+    .notNull()
+    .references(() => tags.id, { onDelete: "cascade" }),
+});
+
+export const readingSessions = sqliteTable("reading_sessions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: text("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  startedAt: integer("started_at").notNull(),
+  endedAt: integer("ended_at").notNull(),
+  durationSeconds: integer("duration_seconds").notNull(),
+});

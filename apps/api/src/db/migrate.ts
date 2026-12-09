@@ -28,6 +28,45 @@ const SCHEMA_STATEMENTS = [
     highlight_palette_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS books (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'inbox',
+    area TEXT,
+    storage_key TEXT NOT NULL,
+    cover_key TEXT,
+    file_size_bytes INTEGER NOT NULL,
+    total_pages INTEGER,
+    progress_percent REAL NOT NULL DEFAULT 0,
+    last_location TEXT,
+    summary_markdown TEXT,
+    last_read_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_books_user_status ON books(user_id, status, last_read_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS tags (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    UNIQUE(user_id, name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS book_tags (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (book_id, tag_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS reading_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER NOT NULL,
+    duration_seconds INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_reading_sessions_user_started ON reading_sessions(user_id, started_at)`,
 ];
 
 export async function initSchema(client: Client): Promise<void> {
