@@ -1,25 +1,200 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { searchBookChapters, type BookChapterContent, type BookFormat } from "@siftleaf/shared";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  DEFAULT_HIGHLIGHT_PALETTE,
+  searchBookChapters,
+  type BookChapterContent,
+  type BookFormat,
+  type HighlightColorDefinition,
+  type HighlightColorKey,
+  type ReadingMode,
+} from "@siftleaf/shared";
+import { HighlightToolbar } from "../annotations/HighlightToolbar";
 import { useReaderShortcuts } from "./useReaderShortcuts";
+
+export interface ReaderHighlightMark {
+  id: string;
+  colorKey: HighlightColorKey;
+  textQuote: string;
+}
 
 export interface ReaderShellProps {
   title: string;
   format: BookFormat;
+  defaultReadingMode?: ReadingMode;
+  initialLocation?: string | null;
   chapters: readonly BookChapterContent[];
+  palette?: readonly HighlightColorDefinition[];
+  highlights?: readonly ReaderHighlightMark[];
+  pdfTextViewActive?: boolean;
+  pdfConvertingText?: boolean;
+  onTogglePdfTextView?: () => void;
+  onProgressChange?: (progressPercent: number, lastLocation: string) => void;
+  onSelectChapter?: (chapterId: string) => void;
+  onCreateHighlight?: (payload: {
+    colorKey: HighlightColorKey;
+    textQuote: string;
+    chapterTitle: string;
+  }) => void;
+  onAskAi?: (mode: "explain" | "translate" | "ask", text: string) => void;
+  renderCustomCanvas?: (ctx: {
+    readingMode: ReadingMode;
+    cropMode: boolean;
+    onExitCropMode: () => void;
+  }) => ReactNode;
   rightPanel?: ReactNode;
 }
 
-export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShellProps) {
+function renderHighlightedText(
+  text: string,
+  highlights: readonly ReaderHighlightMark[],
+): ReactNode {
+  if (highlights.length === 0) return text;
+  let segments: Array<{ text: string; colorKey?: HighlightColorKey }> = [{ text }];
+
+  for (const hl of highlights) {
+    if (!hl.textQuote) continue;
+    const nextSegments: Array<{ text: string; colorKey?: HighlightColorKey }> = [];
+    for (const seg of segments) {
+      if (seg.colorKey) {
+        nextSegments.push(seg);
+        continue;
+      }
+      const idx = seg.text.indexOf(hl.textQuote);
+      if (idx === -1) {
+        nextSegments.push(seg);
+      } else {
+        if (idx > 0) nextSegments.push({ text: seg.text.slice(0, idx) });
+        nextSegments.push({ text: hl.textQuote, colorKey: hl.colorKey });
+        const rest = seg.text.slice(idx + hl.textQuote.length);
+        if (rest) nextSegments.push({ text: rest });
+      }
+    }
+    segments = nextSegments;
+  }
+
+  return segments.map((seg, i) =>
+    seg.colorKey ? (
+      <mark
+        key={i}
+        style={{
+          backgroundColor: `var(--hl-${seg.colorKey}-bg)`,
+          color: "inherit",
+          borderRadius: "2px",
+          padding: "0 2px",
+        }}
+      >
+        {seg.text}
+      </mark>
+    ) : (
+      <span key={i}>{seg.text}</span>
+    ),
+  );
+}
+
+export function ReaderShell({
+  title,
+  format,
+  defaultReadingMode = "paginated",
+  initialLocation = null,
+  chapters,
+  palette = DEFAULT_HIGHLIGHT_PALETTE,
+  highlights = [],
+  pdfTextViewActive = false,
+  pdfConvertingText = false,
+  onTogglePdfTextView,
+  onProgressChange,
+  onSelectChapter,
+  onCreateHighlight,
+  onAskAi,
+  renderCustomCanvas,
+  rightPanel,
+}: ReaderShellProps) {
   // Focus Mode by default: both sidebars collapsed
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
   const [cropMode, setCropMode] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
-  const [readingMode, setReadingMode] = useState<"paginated" | "scrolled">("paginated");
-  const [activeChapterId, setActiveChapterId] = useState<string>(chapters[0]?.id ?? "");
+  const [readingMode, setReadingMode] = useState<ReadingMode>(defaultReadingMode);
+  const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
+  const [floatingSelection, setFloatingSelection] = useState<{
+    text: string;
+    chapterTitle: string;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+  const scrollThrottleRef = useRef<number | null>(null);
+  const lastReportedLocationRef = useRef<string | null>(null);
+  const restoredChaptersKeyRef = useRef<string | null>(null);
+  const suppressScrollUntilRef = useRef<number>(0);
+
+  useEffect(() => {
+    setReadingMode(defaultReadingMode);
+  }, [defaultReadingMode]);
+
+  // Suppress scroll progress reporting briefly when toggling between Original PDF and Text View
+  useEffect(() => {
+    suppressScrollUntilRef.current = Date.now() + 700;
+  }, [pdfTextViewActive]);
+
+  // Restore last reading chapter ONCE per chapter-set / mode load (never re-run on live scroll updates)
+  const chaptersKey = `${pdfTextViewActive ? "text" : format}:${chapters[0]?.id ?? ""}:${chapters.length}`;
+  useEffect(() => {
+    if (!initialLocation || chapters.length === 0) return;
+    if (restoredChaptersKeyRef.current === chaptersKey) return;
+    restoredChaptersKeyRef.current = chaptersKey;
+
+    let targetIdx = -1;
+    const chMatch = initialLocation.match(/^chapter:(.+)$/);
+    if (chMatch?.[1]) {
+      targetIdx = chapters.findIndex((c) => c.id === chMatch[1]);
+    } else {
+      const pageMatch = initialLocation.match(/^(?:page|pdf-text):(\d+)$/);
+      if (pageMatch?.[1]) {
+        const pageNum = Number(pageMatch[1]);
+        targetIdx = Math.max(0, Math.min(chapters.length - 1, pageNum - 1));
+      }
+    }
+    if (targetIdx !== -1) {
+      setActiveChapterIdx(targetIdx);
+      const targetChapter = chapters[targetIdx];
+      if (readingMode === "scrolled" && targetChapter) {
+        suppressScrollUntilRef.current = Date.now() + 700;
+        window.setTimeout(() => {
+          document
+            .getElementById(`chapter-${targetChapter.id}`)
+            ?.scrollIntoView({ behavior: "auto", block: "start" });
+        }, 120);
+      }
+    }
+  }, [chaptersKey, initialLocation, chapters, readingMode]);
 
   const focusMode = !leftOpen && !rightOpen;
+  const activeChapter = chapters[activeChapterIdx] ?? chapters[0] ?? null;
+
+  const updateChapterIndex = useCallback(
+    (nextIdx: number) => {
+      setActiveChapterIdx(nextIdx);
+      if (chapters.length > 0 && onProgressChange) {
+        const pct = Math.round(((nextIdx + 1) / chapters.length) * 100);
+        const ch = chapters[nextIdx];
+        onProgressChange(pct, `chapter:${ch?.id ?? nextIdx + 1}`);
+      }
+    },
+    [chapters, onProgressChange],
+  );
+
+  const goPrevChapter = useCallback(() => {
+    const nextIdx = Math.max(0, activeChapterIdx - 1);
+    updateChapterIndex(nextIdx);
+  }, [activeChapterIdx, updateChapterIndex]);
+
+  const goNextChapter = useCallback(() => {
+    const nextIdx = Math.min(Math.max(0, chapters.length - 1), activeChapterIdx + 1);
+    updateChapterIndex(nextIdx);
+  }, [activeChapterIdx, chapters.length, updateChapterIndex]);
 
   const shortcutHandlers = useMemo(
     () => ({
@@ -33,10 +208,13 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
           setLeftOpen(true);
         }
       },
-      onToggleCropMode: format === "pdf" ? () => setCropMode((prev) => !prev) : undefined,
+      onToggleCropMode:
+        format === "pdf" && !pdfTextViewActive ? () => setCropMode((prev) => !prev) : undefined,
       onToggleCheatsheet: () => setCheatsheetOpen((prev) => !prev),
+      onPrevPage: readingMode === "paginated" ? goPrevChapter : undefined,
+      onNextPage: readingMode === "paginated" ? goNextChapter : undefined,
     }),
-    [leftOpen, rightOpen, format],
+    [leftOpen, rightOpen, format, pdfTextViewActive, readingMode, goPrevChapter, goNextChapter],
   );
 
   useReaderShortcuts(shortcutHandlers);
@@ -46,7 +224,126 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
     [chapters, searchQuery],
   );
 
-  const activeChapter = chapters.find((c) => c.id === activeChapterId) ?? chapters[0] ?? null;
+  const handleSelectChapterById = (chapterId: string) => {
+    const idx = chapters.findIndex((c) => c.id === chapterId);
+    if (idx !== -1) {
+      updateChapterIndex(idx);
+      onSelectChapter?.(chapterId);
+      if (readingMode === "scrolled") {
+        const el = document.getElementById(`chapter-${chapterId}`);
+        el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (typeof mainScrollRef.current?.scrollTo === "function") {
+        mainScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
+  };
+
+  const handleMainScroll = () => {
+    if (readingMode !== "scrolled" || !onProgressChange || !mainScrollRef.current) return;
+    if (Date.now() < suppressScrollUntilRef.current) return;
+    if (scrollThrottleRef.current !== null) return;
+
+    scrollThrottleRef.current = window.setTimeout(() => {
+      scrollThrottleRef.current = null;
+      const container = mainScrollRef.current;
+      if (!container) return;
+
+      const containerTop = container.getBoundingClientRect().top;
+
+      // 1. Check PDF pages if rendered inside custom canvas
+      const pdfPages = Array.from(
+        container.querySelectorAll<HTMLElement>('[id^="pdf-page-anchor-"]'),
+      );
+      if (pdfPages.length > 0) {
+        let bestPage = 1;
+        for (const el of pdfPages) {
+          const top = el.getBoundingClientRect().top - containerTop;
+          if (top <= 140) {
+            const num = Number(el.id.replace("pdf-page-anchor-", ""));
+            if (num >= 1) bestPage = num;
+          }
+        }
+        const total = Math.max(chapters.length, pdfPages.length);
+        const pct = Math.min(100, Math.round((bestPage / total) * 100));
+        const loc = `page:${bestPage}`;
+        if (lastReportedLocationRef.current !== loc) {
+          lastReportedLocationRef.current = loc;
+          onProgressChange(pct, loc);
+        }
+        return;
+      }
+
+      // 2. Check EPUB / OCR text chapters
+      if (chapters.length > 0) {
+        let bestIdx = 0;
+        for (let i = 0; i < chapters.length; i++) {
+          const ch = chapters[i]!;
+          const el = document.getElementById(`chapter-${ch.id}`);
+          if (el && el.getBoundingClientRect().top - containerTop <= 140) {
+            bestIdx = i;
+          }
+        }
+        const ch = chapters[bestIdx];
+        const pct = Math.min(100, Math.round(((bestIdx + 1) / chapters.length) * 100));
+        const loc = `chapter:${ch?.id ?? bestIdx + 1}`;
+        if (lastReportedLocationRef.current !== loc) {
+          lastReportedLocationRef.current = loc;
+          setActiveChapterIdx(bestIdx);
+          onProgressChange(pct, loc);
+        }
+      }
+    }, 350);
+  };
+
+  const handleScrollToTop = () => {
+    if (mainScrollRef.current && typeof mainScrollRef.current.scrollTo === "function") {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    if (typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleCanvasSelection = (chapterTitle: string) => {
+    const sel = window.getSelection();
+    const selectedText = sel?.toString().trim() ?? "";
+    if (!selectedText) {
+      setFloatingSelection(null);
+      return;
+    }
+
+    let top = 120;
+    let left = 240;
+    if (sel && sel.rangeCount > 0) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        top = Math.max(64, rect.top - 48);
+        left = Math.max(16, rect.left);
+      }
+    }
+
+    setFloatingSelection({ text: selectedText, chapterTitle, top, left });
+  };
+
+  const handlePickHighlightColor = (colorKey: HighlightColorKey) => {
+    if (!floatingSelection) return;
+    onCreateHighlight?.({
+      colorKey,
+      textQuote: floatingSelection.text,
+      chapterTitle: floatingSelection.chapterTitle,
+    });
+    window.getSelection()?.removeAllRanges();
+    setFloatingSelection(null);
+  };
+
+  const handleFloatingAskAi = (mode: "explain" | "translate" | "ask", text: string) => {
+    onAskAi?.(mode, text);
+    setRightOpen(true);
+    setFloatingSelection(null);
+  };
+
+  const visibleChapters =
+    readingMode === "scrolled" ? chapters : activeChapter ? [activeChapter] : [];
 
   return (
     <div
@@ -54,11 +351,13 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
       data-focus-mode={String(focusMode)}
       data-crop-mode={String(cropMode)}
       data-reading-mode={readingMode}
-      className="min-h-screen flex flex-col"
+      className="h-[calc(100vh-53px)] flex flex-col relative overflow-hidden"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
+      {/* Fixed Reader Toolbar */}
       <header
-        className="flex items-center justify-between px-4 py-2.5 border-b text-sm"
+        data-testid="reader-toolbar"
+        className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b text-sm z-20"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
@@ -67,42 +366,79 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
         <div className="flex items-center gap-2">
           <button
             type="button"
+            title="目錄（快捷鍵 [）"
             onClick={() => setLeftOpen((v) => !v)}
-            className="px-2 py-1 text-xs border cursor-pointer"
+            className="px-2.5 py-1 text-xs border cursor-pointer"
             style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
           >
-            目錄 [
+            目錄
           </button>
           <span className="font-medium truncate max-w-xs">{title}</span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {format === "epub" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setReadingMode((m) => (m === "paginated" ? "scrolled" : "paginated"))}
+            className="px-2 py-1 text-xs border cursor-pointer"
+            style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+          >
+            {readingMode === "paginated" ? "連續捲動" : "分頁模式"}
+          </button>
+          {format === "pdf" && onTogglePdfTextView && (
             <button
               type="button"
-              onClick={() => setReadingMode((m) => (m === "paginated" ? "scrolled" : "paginated"))}
-              className="px-2 py-1 text-xs border cursor-pointer"
-              style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+              disabled={pdfConvertingText}
+              onClick={onTogglePdfTextView}
+              className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor: pdfTextViewActive ? "var(--accent-primary)" : "var(--border-subtle)",
+                backgroundColor: pdfTextViewActive ? "var(--accent-subtle)" : "transparent",
+                color: pdfTextViewActive ? "var(--accent-primary)" : "var(--text-primary)",
+              }}
             >
-              {readingMode === "paginated" ? "連續捲動" : "分頁模式"}
+              {pdfConvertingText
+                ? "整份轉換中..."
+                : pdfTextViewActive
+                  ? "切回原版 PDF"
+                  : "整份轉文字 (OCR)"}
+            </button>
+          )}
+          {format === "pdf" && !pdfTextViewActive && (
+            <button
+              type="button"
+              title="區域截圖（快捷鍵 S）"
+              onClick={() => setCropMode((v) => !v)}
+              className="px-2.5 py-1 text-xs border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor: cropMode ? "var(--accent-primary)" : "var(--border-subtle)",
+                backgroundColor: cropMode ? "var(--accent-subtle)" : "transparent",
+                color: cropMode ? "var(--accent-primary)" : "var(--text-primary)",
+              }}
+            >
+              {cropMode ? "結束截圖" : "區域截圖"}
             </button>
           )}
           <button
             type="button"
+            title="筆記（快捷鍵 ]）"
             onClick={() => setRightOpen((v) => !v)}
-            className="px-2 py-1 text-xs border cursor-pointer"
+            className="px-2.5 py-1 text-xs border cursor-pointer"
             style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
           >
-            筆記 ]
+            筆記
           </button>
         </div>
       </header>
 
-      <div className="flex flex-1 min-h-0">
+      {/* Independent Scrollable 3-Column Area */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         {leftOpen && (
           <aside
             data-testid="left-sidebar"
-            className="w-72 border-r p-4 space-y-4 overflow-y-auto"
+            className="w-72 shrink-0 h-full border-r p-4 space-y-4 overflow-y-auto"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
@@ -129,7 +465,7 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
                   <li key={`${hit.chapterId}-${idx}`}>
                     <button
                       type="button"
-                      onClick={() => setActiveChapterId(hit.chapterId)}
+                      onClick={() => handleSelectChapterById(hit.chapterId)}
                       className="w-full text-left p-2 text-xs border cursor-pointer"
                       style={{
                         borderRadius: "var(--radius-sm)",
@@ -149,7 +485,7 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
                   <li key={ch.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveChapterId(ch.id)}
+                      onClick={() => handleSelectChapterById(ch.id)}
                       className="w-full text-left px-2 py-1.5 text-xs cursor-pointer"
                       style={{
                         borderRadius: "var(--radius-sm)",
@@ -170,21 +506,106 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
           </aside>
         )}
 
-        <main className="flex-1 p-8 max-w-3xl mx-auto">
-          {activeChapter && (
-            <article>
-              <h1 data-testid="active-chapter" className="text-xl font-semibold mb-4">
-                {activeChapter.title}
-              </h1>
-              <p className="leading-relaxed">{activeChapter.text}</p>
-            </article>
-          )}
+        <main
+          ref={mainScrollRef}
+          onScroll={handleMainScroll}
+          data-testid="reader-scroll-container"
+          className="flex-1 h-full overflow-y-auto px-6 py-8 md:px-10"
+          style={{
+            fontFamily: "var(--reader-font-family)",
+            fontSize: "var(--reader-font-size)",
+            lineHeight: "var(--reader-line-height)",
+          }}
+        >
+          <div className="max-w-4xl mx-auto w-full flex flex-col justify-between min-h-full">
+            {renderCustomCanvas ? (
+              renderCustomCanvas({
+                readingMode,
+                cropMode,
+                onExitCropMode: () => setCropMode(false),
+              })
+            ) : (
+              <>
+                <div className="max-w-[66ch] mx-auto w-full space-y-14">
+                  {visibleChapters.map((ch) => {
+                    const paragraphs = ch.text
+                      .split(/\n{2,}/)
+                      .map((p) => p.trim())
+                      .filter(Boolean);
+                    return (
+                      <article
+                        key={ch.id}
+                        id={`chapter-${ch.id}`}
+                        data-testid={`chapter-article-${ch.id}`}
+                        onMouseUp={() => handleCanvasSelection(ch.title)}
+                        onTouchEnd={() => handleCanvasSelection(ch.title)}
+                      >
+                        <h1
+                          data-testid={ch.id === activeChapter?.id ? "active-chapter" : undefined}
+                          className="text-xl font-semibold mb-6 pb-3 border-b"
+                          style={{ borderColor: "var(--border-subtle)" }}
+                        >
+                          {ch.title}
+                        </h1>
+                        <div className="space-y-5">
+                          {(paragraphs.length > 0 ? paragraphs : [ch.text]).map((para, pIdx) => (
+                            <p key={pIdx} className="leading-[1.9] tracking-[0.02em] break-words">
+                              {renderHighlightedText(para, highlights)}
+                            </p>
+                          ))}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {readingMode === "paginated" && chapters.length > 1 && (
+                  <footer
+                    className="mt-12 pt-4 border-t flex items-center justify-between text-xs"
+                    style={{
+                      borderColor: "var(--border-subtle)",
+                      fontFamily: "var(--font-ui)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      disabled={activeChapterIdx === 0}
+                      onClick={goPrevChapter}
+                      className="px-3 py-1.5 border cursor-pointer disabled:opacity-40"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        borderColor: "var(--border-subtle)",
+                      }}
+                    >
+                      ← 上一章
+                    </button>
+                    <span data-testid="chapter-indicator">
+                      {activeChapterIdx + 1} / {chapters.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={activeChapterIdx >= chapters.length - 1}
+                      onClick={goNextChapter}
+                      className="px-3 py-1.5 border cursor-pointer disabled:opacity-40"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        borderColor: "var(--border-subtle)",
+                      }}
+                    >
+                      下一章 →
+                    </button>
+                  </footer>
+                )}
+              </>
+            )}
+          </div>
         </main>
 
         {rightOpen && (
           <aside
             data-testid="right-sidebar"
-            className="w-90 border-l p-4 overflow-y-auto"
+            className="w-90 shrink-0 h-full border-l p-4 overflow-y-auto"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
@@ -199,11 +620,42 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
         )}
       </div>
 
+      {/* Floating Scroll-to-Top Button */}
+      <button
+        type="button"
+        aria-label="回到頂端"
+        onClick={handleScrollToTop}
+        className="fixed bottom-5 right-5 z-30 px-3 py-1.5 text-xs font-medium border shadow-sm cursor-pointer"
+        style={{
+          backgroundColor: "var(--bg-elevated)",
+          borderColor: "var(--border-strong)",
+          color: "var(--text-primary)",
+          borderRadius: "var(--radius-md)",
+        }}
+      >
+        ↑ 頂端
+      </button>
+
+      {floatingSelection && (
+        <div
+          data-testid="floating-highlight-toolbar"
+          className="fixed z-40 shadow-sm"
+          style={{ top: `${floatingSelection.top}px`, left: `${floatingSelection.left}px` }}
+        >
+          <HighlightToolbar
+            palette={palette}
+            selectedText={floatingSelection.text}
+            onSelectColor={handlePickHighlightColor}
+            onAskAi={handleFloatingAskAi}
+          />
+        </div>
+      )}
+
       {cheatsheetOpen && (
         <div
           role="dialog"
           aria-label="快捷鍵速查表"
-          className="fixed inset-0 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}
         >
           <div
@@ -216,6 +668,7 @@ export function ReaderShell({ title, format, chapters, rightPanel }: ReaderShell
           >
             <h2 className="text-sm font-semibold">快捷鍵速查表</h2>
             <p>[ / ]：切換左側欄／右側欄</p>
+            <p>← / → 或 J / K：上一章／下一章</p>
             <p>F：切換極致專注模式</p>
             <p>S：PDF 區域截圖模式</p>
             <p>?：顯示／隱藏此速查表</p>

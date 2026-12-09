@@ -52,6 +52,11 @@ export interface AiProviderPort {
     parse: (raw: unknown) => T,
     config: DecryptedAiConfig,
   ): Promise<T>;
+  extractTextFromImage(
+    imageBase64: string,
+    mimeType: string,
+    config: DecryptedAiConfig,
+  ): Promise<string>;
 }
 
 export interface QuotaGuardPort {

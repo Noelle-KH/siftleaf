@@ -5,6 +5,7 @@ import {
   type AccentMode,
   type FontFamily,
   type HighlightColorDefinition,
+  type ReadingMode,
   type ThemeMode,
   type UpdatePreferencesInput,
   type UserPreferences,
@@ -21,8 +22,13 @@ const FONT_OPTIONS: Array<{ value: FontFamily; label: string }> = [
   { value: "serif", label: "明體／襯線" },
 ];
 
+const READING_MODE_OPTIONS: Array<{ value: ReadingMode; label: string }> = [
+  { value: "paginated", label: "分頁模式" },
+  { value: "scrolled", label: "連續捲動" },
+];
+
 export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProps) {
-  const { setTheme, setAccent } = useAppearance();
+  const { setTheme, setAccent, setFontFamily } = useAppearance();
   const [paletteDraft, setPaletteDraft] = useState<HighlightColorDefinition[]>(() =>
     [...preferences.highlightPalette].sort((a, b) => a.order - b.order),
   );
@@ -35,6 +41,11 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
   const handleAccentChange = (next: AccentMode) => {
     setAccent(next);
     onUpdate({ accentColor: next });
+  };
+
+  const handleFontChange = (next: FontFamily) => {
+    setFontFamily(next);
+    onUpdate({ fontFamily: next });
   };
 
   const handleLabelChange = (key: HighlightColorDefinition["key"], nextLabel: string) => {
@@ -129,12 +140,12 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
 
       <div>
         <h2 className="text-base font-semibold mb-3">閱讀字體</h2>
-        <div className="flex gap-2">
+        <div className="flex gap-2 mb-3">
           {FONT_OPTIONS.map((opt) => (
             <button
               key={opt.value}
               type="button"
-              onClick={() => onUpdate({ fontFamily: opt.value })}
+              onClick={() => handleFontChange(opt.value)}
               className="px-3 py-1.5 text-xs font-medium border cursor-pointer"
               style={{
                 borderRadius: "var(--radius-sm)",
@@ -148,6 +159,49 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
                     : "var(--bg-elevated)",
                 color:
                   preferences.fontFamily === opt.value
+                    ? "var(--accent-primary)"
+                    : "var(--text-primary)",
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <p
+          data-testid="font-preview-sample"
+          className="p-3 border text-sm leading-relaxed"
+          style={{
+            backgroundColor: "var(--bg-canvas)",
+            borderColor: "var(--border-subtle)",
+            borderRadius: "var(--radius-sm)",
+            fontFamily: "var(--reader-font-family)",
+          }}
+        >
+          字體預覽：Siftleaf 讓你專注閱讀每一段洞見，並無縫沉澱至 Obsidian 知識庫。
+        </p>
+      </div>
+
+      <div>
+        <h2 className="text-base font-semibold mb-3">預設閱讀模式</h2>
+        <div className="flex gap-2">
+          {READING_MODE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => onUpdate({ readingMode: opt.value })}
+              className="px-3 py-1.5 text-xs font-medium border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor:
+                  preferences.readingMode === opt.value
+                    ? "var(--accent-primary)"
+                    : "var(--border-subtle)",
+                backgroundColor:
+                  preferences.readingMode === opt.value
+                    ? "var(--accent-subtle)"
+                    : "var(--bg-elevated)",
+                color:
+                  preferences.readingMode === opt.value
                     ? "var(--accent-primary)"
                     : "var(--text-primary)",
               }}

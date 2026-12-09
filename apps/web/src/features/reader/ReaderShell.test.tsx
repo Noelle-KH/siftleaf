@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ReaderShell } from "./ReaderShell";
 
 const SAMPLE_CHAPTERS = [
@@ -65,9 +65,95 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     fireEvent.click(hitButton);
     expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2: Systems");
 
-    // Toggle scrolled mode -> chapter preserved
+    // Toggle scrolled mode -> chapter preserved AND all chapters are visible in scroll view
     fireEvent.click(screen.getByRole("button", { name: /連續捲動/i }));
     expect(screen.getByTestId("reader-shell")).toHaveAttribute("data-reading-mode", "scrolled");
+    expect(screen.getByTestId("chapter-article-ch1")).toBeInTheDocument();
+    expect(screen.getByTestId("chapter-article-ch2")).toBeInTheDocument();
+  });
+
+  it("navigates to Chapter 2 via paginated button & keyboard, and pops up floating HighlightToolbar on text selection", () => {
+    const onCreateHighlight = vi.fn();
+    render(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        chapters={SAMPLE_CHAPTERS}
+        onCreateHighlight={onCreateHighlight}
+      />,
+    );
+
+    // Paginated next chapter via button
+    expect(screen.getByTestId("chapter-indicator")).toHaveTextContent("1 / 2");
+    fireEvent.click(screen.getByRole("button", { name: /下一章/i }));
     expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2: Systems");
+    expect(screen.getByTestId("chapter-indicator")).toHaveTextContent("2 / 2");
+
+    // Previous chapter via ArrowLeft key
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 1: Focus");
+
+    // Simulate text selection in reading canvas -> floating HighlightToolbar appears
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      toString: () => "uninterrupted focus blocks",
+      rangeCount: 0,
+      removeAllRanges: vi.fn(),
+    } as unknown as Selection);
+
+    fireEvent.mouseUp(screen.getByTestId("chapter-article-ch1"));
+    expect(screen.getByTestId("floating-highlight-toolbar")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "核心觀點" }));
+    expect(onCreateHighlight).toHaveBeenCalledWith({
+      colorKey: "yellow",
+      textQuote: "uninterrupted focus blocks",
+      chapterTitle: "Chapter 1: Focus",
+    });
+
+    vi.restoreAllMocks();
+  });
+
+  it("does not re-trigger scrollIntoView when initialLocation updates during continuous scroll", () => {
+    vi.useFakeTimers();
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const pdfTextChapters = [
+      { id: "pdf-text-1", title: "第 1 頁", text: "Page 1 content" },
+      { id: "pdf-text-2", title: "第 2 頁", text: "Page 2 content" },
+      { id: "pdf-text-3", title: "第 3 頁", text: "Page 3 content" },
+    ];
+
+    const { rerender } = render(
+      <ReaderShell
+        title="Scanned PDF"
+        format="pdf"
+        defaultReadingMode="scrolled"
+        initialLocation="pdf-text:2"
+        chapters={pdfTextChapters}
+        pdfTextViewActive
+      />,
+    );
+
+    vi.advanceTimersByTime(200);
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+    scrollIntoViewMock.mockClear();
+
+    // Simulate App.tsx updating initialLocation as user scrolls to page 3
+    rerender(
+      <ReaderShell
+        title="Scanned PDF"
+        format="pdf"
+        defaultReadingMode="scrolled"
+        initialLocation="pdf-text:3"
+        chapters={pdfTextChapters}
+        pdfTextViewActive
+      />,
+    );
+
+    vi.advanceTimersByTime(200);
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+    vi.useRealTimers();
   });
 });

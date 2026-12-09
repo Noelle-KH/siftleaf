@@ -5,6 +5,9 @@ export interface StatsDashboardProps {
 }
 
 function formatDuration(seconds: number): string {
+  if (seconds > 0 && seconds < 60) {
+    return `${seconds}s`;
+  }
   const totalMinutes = Math.floor(seconds / 60);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;

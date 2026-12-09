@@ -8,17 +8,19 @@ import {
 } from "./file-validation.js";
 
 describe("file-validation (Magic Bytes, size limit, HTTP Range)", () => {
-  const validPdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n", "ascii");
+  const validPdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n", "ascii");
+  const brokenPdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n", "ascii"); // missing %%EOF
   const validEpub = Buffer.concat([
     Buffer.from([0x50, 0x4b, 0x03, 0x04]),
     Buffer.from("mimetypeapplication/epub+zip", "ascii"),
   ]);
 
-  it("detects valid PDF and EPUB magic bytes and rejects forged files", () => {
+  it("detects valid PDF and EPUB magic bytes and rejects forged or structurally broken files", () => {
     expect(detectBookFormat(validPdf)).toBe("pdf");
+    expect(detectBookFormat(brokenPdf)).toBeNull();
     expect(detectBookFormat(validEpub)).toBe("epub");
     expect(detectBookFormat(Buffer.from("<html>not a book</html>"))).toBeNull();
-    expect(detectBookFormat(Buffer.from([0x50, 0x4b]))).toBeNull();
+    expect(detectBookFormat(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]))).toBeNull();
   });
 
   it("validates upload size limit (<= 100MB) and magic bytes", () => {

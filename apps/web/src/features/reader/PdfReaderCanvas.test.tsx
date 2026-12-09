@@ -1,0 +1,174 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { convertPdfToTextChapters, PdfReaderCanvas } from "./PdfReaderCanvas";
+
+const mockPageItems = vi.fn<() => Array<{ str?: string; transform?: number[] }>>();
+
+vi.mock("pdfjs-dist", () => ({
+  GlobalWorkerOptions: { workerSrc: "" },
+  getDocument: vi.fn(() => ({
+    promise: Promise.resolve({
+      numPages: 3,
+      getPage: vi.fn(async () => ({
+        getViewport: () => ({ width: 600, height: 800 }),
+        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+        getTextContent: async () => ({ items: mockPageItems() }),
+      })),
+      getOutline: async () => null,
+    }),
+    destroy: vi.fn(async () => {}),
+  })),
+}));
+
+describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
+  beforeEach(() => {
+    mockPageItems.mockReturnValue([]);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,AAAA",
+    );
+  });
+
+  it("does not re-fetch or reload PDF document when initialPage prop changes during continuous scroll", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { rerender } = render(
+      <PdfReaderCanvas
+        fileUrl="/api/books/book-1/file"
+        readingMode="scrolled"
+        cropMode={false}
+        initialPage={2}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pdf-reader-canvas")).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Simulate user scrolling in continuous mode -> App updates book.lastLocation -> initialPage changes to 3
+    rerender(
+      <PdfReaderCanvas
+        fileUrl="/api/books/book-1/file"
+        readingMode="scrolled"
+        cropMode={false}
+        initialPage={3}
+      />,
+    );
+
+    expect(screen.getByTestId("pdf-reader-canvas")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("supports paginated navigation, zoom controls, and onDocumentLoaded callback", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onDocumentLoaded = vi.fn();
+    const onPageChange = vi.fn();
+
+    render(
+      <PdfReaderCanvas
+        fileUrl="/api/books/book-2/file"
+        readingMode="paginated"
+        cropMode={false}
+        initialPage={1}
+        onDocumentLoaded={onDocumentLoaded}
+        onPageChange={onPageChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pdf-page-indicator")).toHaveTextContent("1 / 3");
+    });
+    expect(onDocumentLoaded).toHaveBeenCalledWith(
+      expect.objectContaining({ numPages: 3, hasTextLayer: false }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "+" }));
+    expect(screen.getByText("145%")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "−" }));
+    expect(screen.getByText("125%")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /下一頁/i }));
+    expect(screen.getByTestId("pdf-page-indicator")).toHaveTextContent("2 / 3");
+    expect(onPageChange).toHaveBeenCalledWith(2, 3);
+
+    fireEvent.click(screen.getByRole("button", { name: /上一頁/i }));
+    expect(screen.getByTestId("pdf-page-indicator")).toHaveTextContent("1 / 3");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("reconstructs structured paragraphs from embedded PDF text items and falls back to AI OCR for image pages", async () => {
+    mockPageItems.mockReturnValue([
+      { str: "第一章 專注閱讀", transform: [14, 0, 0, 14, 50, 700] },
+      { str: "這是第一段中文內容", transform: [12, 0, 0, 12, 50, 660] },
+      { str: "接續同一段落。", transform: [12, 0, 0, 12, 50, 646] },
+      { str: "Second English", transform: [12, 0, 0, 12, 50, 600] },
+      { str: "paragraph here.", transform: [12, 0, 0, 12, 140, 600] },
+    ]);
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const embedded = await convertPdfToTextChapters("/api/books/book-3/file", 1);
+    expect(embedded.chapters).toHaveLength(1);
+    expect(embedded.chapters[0]?.text).toContain("第一章 專注閱讀");
+    expect(embedded.chapters[0]?.text).toContain("\n\n");
+    expect(embedded.chapters[0]?.text).toContain("Second English paragraph here.");
+
+    // Image-only page -> calls /api/ai/ocr-page
+    mockPageItems.mockReturnValue([]);
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes("/api/ai/ocr-page")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ text: "OCR page text" }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(8),
+      };
+    });
+
+    const ocrResult = await convertPdfToTextChapters("/api/books/book-3/file", 1);
+    expect(ocrResult.chapters[0]?.text).toBe("OCR page text");
+
+    // 422 AI_NOT_CONFIGURED -> returns needsApiKey: true
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes("/api/ai/ocr-page")) {
+        return { ok: false, status: 422, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(8),
+      };
+    });
+    const missingKeyResult = await convertPdfToTextChapters("/api/books/book-3/file", 1);
+    expect(missingKeyResult.needsApiKey).toBe(true);
+
+    vi.unstubAllGlobals();
+  });
+});

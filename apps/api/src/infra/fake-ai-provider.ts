@@ -39,4 +39,13 @@ export class FakeAiProvider implements AiProviderPort {
       ],
     });
   }
+
+  async extractTextFromImage(
+    imageBase64: string,
+    _mimeType: string,
+    config: DecryptedAiConfig,
+  ): Promise<string> {
+    this.callCount += 1;
+    return `[${config.model} OCR] Extracted text from PDF crop (${imageBase64.length} base64 chars).`;
+  }
 }

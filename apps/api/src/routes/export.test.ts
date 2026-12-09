@@ -39,7 +39,7 @@ function buildMultipart(filename: string, content: Buffer, fields: Record<string
   };
 }
 
-const PDF_BYTES = Buffer.from("%PDF-1.7\nexport-test", "ascii");
+const PDF_BYTES = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n", "ascii");
 const PNG_BYTES = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03, 0x04,
 ]);

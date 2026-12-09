@@ -68,7 +68,7 @@ describe("Design System appearance & brand", () => {
     const { container } = render(<SiftleafLogo size={24} />);
     const svg = container.querySelector("svg");
     expect(svg).toBeInTheDocument();
-    expect(svg).toHaveAttribute("viewBox", "0 0 32 32");
+    expect(svg).toHaveAttribute("viewBox", "0 0 44 44");
     expect(svg).toHaveAttribute("width", "24");
     expect(svg).toHaveAttribute("height", "24");
     expect(container.innerHTML).toContain("currentColor");

@@ -4,9 +4,18 @@ export const MAX_BOOK_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100MB
 
 export function detectBookFormat(buffer: Buffer): BookFormat | null {
   if (buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-") {
-    return "pdf";
+    // Structural sanity check: must contain %%EOF marker and at least one PDF object / xref / Root
+    const tail = buffer.subarray(Math.max(0, buffer.length - 1024)).toString("latin1");
+    const head = buffer.subarray(0, Math.min(buffer.length, 4096)).toString("latin1");
+    const hasEof = tail.includes("%%EOF");
+    const hasStructure =
+      head.includes("obj") || tail.includes("trailer") || tail.includes("startxref");
+    if (hasEof && hasStructure) {
+      return "pdf";
+    }
+    return null;
   }
-  // EPUB is a ZIP archive starting with PK\x03\x04
+  // EPUB is a ZIP archive starting with PK\x03\x04 and containing mimetype or META-INF/container.xml
   if (
     buffer.length >= 4 &&
     buffer[0] === 0x50 &&
@@ -14,7 +23,11 @@ export function detectBookFormat(buffer: Buffer): BookFormat | null {
     buffer[2] === 0x03 &&
     buffer[3] === 0x04
   ) {
-    return "epub";
+    const sample = buffer.subarray(0, Math.min(buffer.length, 8192)).toString("latin1");
+    if (sample.includes("mimetype") || sample.includes("META-INF/container.xml")) {
+      return "epub";
+    }
+    return null;
   }
   return null;
 }

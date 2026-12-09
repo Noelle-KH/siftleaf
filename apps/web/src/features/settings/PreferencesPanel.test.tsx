@@ -24,6 +24,7 @@ describe("PreferencesPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "明體／襯線" }));
     expect(onUpdate).toHaveBeenCalledWith({ fontFamily: "serif" });
+    expect(document.documentElement.getAttribute("data-font")).toBe("serif");
 
     // Edit semantic highlight label for yellow (核心觀點 -> 交易紀律)
     const yellowInput = screen.getByLabelText("螢光筆名稱 yellow");
