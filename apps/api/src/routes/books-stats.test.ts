@@ -82,7 +82,7 @@ describe("M2 Books, Range Streaming & Reading Stats API", () => {
   }
 
   const pdfBytes = Buffer.from(
-    "%PDF-1.7\n0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "%PDF-1.7\n1 0 obj\n0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\nendobj\n%%EOF\n",
     "ascii",
   );
   const epubBytes = Buffer.concat([

@@ -316,4 +316,24 @@ export class AiService {
     );
     return { markdown };
   }
+
+  async ocrImage(userId: string, imageBuffer: Buffer, mimeType: string): Promise<{ text: string }> {
+    const config = await this.loadDecryptedConfig(userId);
+    const quota = await this.quotaGuard.check(userId);
+    if (!quota.allowed) {
+      throw new AiError(429, "QUOTA_EXCEEDED", "AI usage quota exceeded");
+    }
+
+    const base64 = imageBuffer.toString("base64");
+    const text = await this.provider.extractTextFromImage(base64, mimeType, config);
+    await this.recordUsage(
+      userId,
+      quota.billingSource,
+      config,
+      "ocr:pdf_crop",
+      Math.max(100, Math.ceil(imageBuffer.length / 100)),
+      estimateTokens(text),
+    );
+    return { text };
+  }
 }

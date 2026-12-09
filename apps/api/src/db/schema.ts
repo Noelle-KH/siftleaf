@@ -34,6 +34,9 @@ export const userPreferences = sqliteTable("user_preferences", {
   fontFamily: text("font_family", { enum: ["sans", "serif"] })
     .notNull()
     .default("sans"),
+  readingMode: text("reading_mode", { enum: ["paginated", "scrolled"] })
+    .notNull()
+    .default("paginated"),
   fontSize: integer("font_size").notNull().default(18),
   lineHeight: real("line_height").notNull().default(1.8),
   highlightPaletteJson: text("highlight_palette_json").notNull(),

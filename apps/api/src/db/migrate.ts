@@ -23,6 +23,7 @@ const SCHEMA_STATEMENTS = [
     theme TEXT NOT NULL DEFAULT 'light',
     accent_color TEXT NOT NULL DEFAULT 'blue',
     font_family TEXT NOT NULL DEFAULT 'sans',
+    reading_mode TEXT NOT NULL DEFAULT 'paginated',
     font_size INTEGER NOT NULL DEFAULT 18,
     line_height REAL NOT NULL DEFAULT 1.8,
     highlight_palette_json TEXT NOT NULL,
@@ -126,5 +127,13 @@ const SCHEMA_STATEMENTS = [
 export async function initSchema(client: Client): Promise<void> {
   for (const sql of SCHEMA_STATEMENTS) {
     await client.execute(sql);
+  }
+  // Safe additive migration for existing local databases created before reading_mode
+  try {
+    await client.execute(
+      `ALTER TABLE user_preferences ADD COLUMN reading_mode TEXT NOT NULL DEFAULT 'paginated'`,
+    );
+  } catch {
+    // Column already exists
   }
 }

@@ -91,7 +91,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   await registerBookRoutes(app, { authService, bookService, storage });
   await registerStatsRoutes(app, { authService, statsService });
   await registerAnnotationRoutes(app, { authService, annotationService, storage });
-  await registerAiRoutes(app, { authService, aiService });
+  await registerAiRoutes(app, { authService, aiService, annotationService, storage });
   await registerExportRoutes(app, { authService, exportService });
 
   return app;

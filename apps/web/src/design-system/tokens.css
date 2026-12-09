@@ -36,15 +36,30 @@
   --hl-coral-edge: #f43f5e;
 
   /* Typography */
-  --font-ui: "Inter", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-reader-sans: "Noto Sans TC", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-reader-serif: "Noto Serif TC", Georgia, serif;
+  --font-ui:
+    "Inter", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-reader-sans:
+    "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", "Inter", -apple-system, BlinkMacSystemFont,
+    sans-serif;
+  --font-reader-serif:
+    "Noto Serif TC", "PMingLiU", "MingLiU", "Songti TC", "Times New Roman", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --reader-font-family: var(--font-reader-sans);
+  --reader-font-size: 18px;
+  --reader-line-height: 1.8;
 
   /* Radius */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+}
+
+[data-font="sans"] {
+  --reader-font-family: var(--font-reader-sans);
+}
+
+[data-font="serif"] {
+  --reader-font-family: var(--font-reader-serif);
 }
 
 [data-theme="dark"] {

@@ -6,6 +6,8 @@ export interface ReaderShortcutHandlers {
   onToggleFocusMode: () => void;
   onToggleCropMode?: () => void;
   onToggleCheatsheet: () => void;
+  onPrevPage?: () => void;
+  onNextPage?: () => void;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -41,6 +43,12 @@ export function useReaderShortcuts(handlers: ReaderShortcutHandlers): void {
       } else if (key === "?") {
         event.preventDefault();
         handlers.onToggleCheatsheet();
+      } else if ((key === "ArrowLeft" || key === "k" || key === "K") && handlers.onPrevPage) {
+        event.preventDefault();
+        handlers.onPrevPage();
+      } else if ((key === "ArrowRight" || key === "j" || key === "J") && handlers.onNextPage) {
+        event.preventDefault();
+        handlers.onNextPage();
       }
     };
 

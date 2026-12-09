@@ -1,92 +1,1143 @@
-import { ACCENT_MODES, THEME_MODES } from "@siftleaf/shared";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  DEFAULT_USER_PREFERENCES,
+  ReadingIdleTimer,
+  type Book,
+  type BookChapterContent,
+  type BookStatus,
+  type HighlightColorKey,
+  type ReadingStats,
+  type Rect2D,
+  type UpdatePreferencesInput,
+  type User,
+  type UserPreferences,
+} from "@siftleaf/shared";
 import { SiftleafLogo } from "./design-system/SiftleafLogo";
 import { AppearanceProvider, useAppearance } from "./design-system/theme";
+import { BookSummaryEditor } from "./features/annotations/BookSummaryEditor";
+import { LoginView } from "./features/auth/LoginView";
+import {
+  ObsidianExportModal,
+  type ExportRequestPayload,
+} from "./features/export/ObsidianExportModal";
+import { LibraryView } from "./features/library/LibraryView";
+import { UploadBookModal } from "./features/library/UploadBookModal";
+import { parseEpubToChapters } from "./features/reader/epubParser";
+import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/PdfReaderCanvas";
+import { ReaderShell } from "./features/reader/ReaderShell";
+import { PreferencesPanel } from "./features/settings/PreferencesPanel";
+import { StatsDashboard } from "./features/stats/StatsDashboard";
 
-function ShellPreview() {
-  const { theme, accent, setTheme, setAccent } = useAppearance();
+type ActiveTab = "library" | "reader" | "stats" | "settings";
+
+interface AnnotationDto {
+  id: string;
+  bookId: string;
+  type: "highlight" | "pdf_crop";
+  colorKey: HighlightColorKey;
+  chapterTitle: string | null;
+  location: string;
+  textQuote: string | null;
+  noteMarkdown: string | null;
+  imageStorageKey: string | null;
+}
+
+const DEMO_CHAPTERS: BookChapterContent[] = [
+  {
+    id: "ch1",
+    title: "Chapter 1: Focus First",
+    text: "Deep work requires uninterrupted focus blocks. Siftleaf opens every book in Focus Mode with both sidebars collapsed so you can stay immersed in the text.",
+  },
+  {
+    id: "ch2",
+    title: "Chapter 2: Distill to Obsidian",
+    text: "Highlight key insights using your 5 custom semantic colors, add personal reflections, and export directly into clean Markdown or atomic cards for your Obsidian vault.",
+  },
+];
+
+const EMPTY_STATS: ReadingStats = {
+  todaySeconds: 0,
+  weekSeconds: 0,
+  monthSeconds: 0,
+  totalSeconds: 0,
+  completedBooksCount: 0,
+  totalBooksCount: 0,
+};
+
+const STATUS_DISPLAY: Record<BookStatus, string> = {
+  inbox: "Inbox",
+  later: "Later",
+  archive: "Archive",
+};
+
+function parsePdfPageFromLocation(location: string | null | undefined): number {
+  if (!location) return 1;
+  const match = location.match(/(?:page|pdf-text|pdf-page|chapter:pdf-text)[:-](\d+)/);
+  if (match?.[1]) {
+    const n = Number(match[1]);
+    if (Number.isFinite(n) && n >= 1) return n;
+  }
+  return 1;
+}
+
+export interface AppProps {
+  initialUser?: User | null;
+  skipInitialFetch?: boolean;
+}
+
+function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
+  const { setTheme, setAccent, setFontFamily } = useAppearance();
+  const [user, setUser] = useState<User | null>(initialUser ?? null);
+  const [authChecked, setAuthChecked] = useState(skipInitialFetch || initialUser !== undefined);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("library");
+
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const [books, setBooks] = useState<Book[]>([]);
+  const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
+  const [epubChapters, setEpubChapters] = useState<BookChapterContent[] | null>(null);
+  const [pdfChapters, setPdfChapters] = useState<BookChapterContent[]>([]);
+  const [pdfTextCache, setPdfTextCache] = useState<Record<string, BookChapterContent[]>>({});
+  const [pdfTextViewActive, setPdfTextViewActive] = useState(false);
+  const [pdfConvertingText, setPdfConvertingText] = useState(false);
+  const [pdfJumpPage, setPdfJumpPage] = useState<number | undefined>(undefined);
+  const [annotations, setAnnotations] = useState<AnnotationDto[]>([]);
+  const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
+  const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const sessionStartRef = useRef<number>(Date.now());
+  const idleTimerRef = useRef<ReadingIdleTimer | null>(null);
+
+  // Auto-dismiss status toast after 3.5 seconds
+  useEffect(() => {
+    if (!statusMessage) return;
+    const timer = window.setTimeout(() => {
+      setStatusMessage(null);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage]);
+
+  // BYOK AI form & assistant state
+  const [aiMaskedKey, setAiMaskedKey] = useState<string | null>(null);
+  const [aiKeyInput, setAiKeyInput] = useState("");
+  const [aiModelInput, setAiModelInput] = useState("gpt-4o-mini");
+  const [aiResponseText, setAiResponseText] = useState<string | null>(null);
+
+  const loadWorkspaceData = useCallback(async () => {
+    const [prefsRes, booksRes, statsRes, aiRes] = await Promise.all([
+      fetch("/api/preferences", { credentials: "include" }),
+      fetch("/api/books", { credentials: "include" }),
+      fetch("/api/stats", { credentials: "include" }),
+      fetch("/api/ai/config", { credentials: "include" }),
+    ]);
+
+    if (prefsRes.ok) {
+      const prefs = (await prefsRes.json()) as UserPreferences;
+      setPreferences(prefs);
+      setTheme(prefs.theme);
+      setAccent(prefs.accentColor);
+      setFontFamily(prefs.fontFamily);
+    }
+    if (booksRes.ok) {
+      const list = (await booksRes.json()) as Book[];
+      setBooks(list);
+      if (list[0] && !selectedBookId) {
+        setSelectedBookId(list[0].id);
+      }
+    }
+    if (statsRes.ok) {
+      setStats((await statsRes.json()) as ReadingStats);
+    }
+    if (aiRes.ok) {
+      const cfg = (await aiRes.json()) as { maskedApiKey?: string; model?: string };
+      if (cfg.maskedApiKey) setAiMaskedKey(cfg.maskedApiKey);
+      if (cfg.model) setAiModelInput(cfg.model);
+    }
+  }, [selectedBookId, setAccent, setFontFamily, setTheme]);
+
+  useEffect(() => {
+    if (skipInitialFetch) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/me", { credentials: "include" });
+        if (!active) return;
+        if (res.ok) {
+          const data = (await res.json()) as { user: User };
+          setUser(data.user);
+          await loadWorkspaceData();
+        } else {
+          setUser(null);
+        }
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setAuthChecked(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [skipInitialFetch, loadWorkspaceData]);
+
+  const activeBook = useMemo(
+    () => books.find((b) => b.id === selectedBookId) ?? null,
+    [books, selectedBookId],
+  );
+
+  // Automatic active reading session tracker (flushes every 15s and on leaving reader)
+  const flushReadingSession = useCallback(async (bookId: string) => {
+    const timer = idleTimerRef.current;
+    if (!timer) return;
+    const now = Date.now();
+    const durationSeconds = timer.flush(now);
+    if (durationSeconds < 1) return;
+
+    const startedAt = sessionStartRef.current;
+    sessionStartRef.current = now;
+    await fetch("/api/reading-sessions", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        bookId,
+        startedAt,
+        endedAt: now,
+        durationSeconds,
+      }),
+    }).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (skipInitialFetch || activeTab !== "reader" || !selectedBookId) {
+      return;
+    }
+    const now = Date.now();
+    sessionStartRef.current = now;
+    const timer = new ReadingIdleTimer({ idleThresholdMs: 120_000, initialNowMs: now });
+    idleTimerRef.current = timer;
+
+    const onActivity = () => timer.recordActivity(Date.now());
+    const onVisibility = () => timer.setVisible(!document.hidden, Date.now());
+
+    window.addEventListener("mousemove", onActivity, { passive: true });
+    window.addEventListener("keydown", onActivity);
+    window.addEventListener("scroll", onActivity, { passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
+
+    const intervalId = window.setInterval(() => {
+      void flushReadingSession(selectedBookId);
+    }, 15_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("mousemove", onActivity);
+      window.removeEventListener("keydown", onActivity);
+      window.removeEventListener("scroll", onActivity);
+      document.removeEventListener("visibilitychange", onVisibility);
+      void flushReadingSession(selectedBookId);
+      idleTimerRef.current = null;
+    };
+  }, [skipInitialFetch, activeTab, selectedBookId, flushReadingSession]);
+
+  // When an uploaded EPUB is active, parse its real chapters from /api/books/:id/file
+  useEffect(() => {
+    if (skipInitialFetch || !activeBook || activeBook.format !== "epub") {
+      setEpubChapters(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/books/${activeBook.id}/file`, { credentials: "include" });
+        if (!res.ok || cancelled) return;
+        const parsed = await parseEpubToChapters(await res.arrayBuffer());
+        if (!cancelled && parsed.length > 0) {
+          setEpubChapters(parsed);
+        }
+      } catch {
+        if (!cancelled) setEpubChapters(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBook, skipInitialFetch]);
+
+  const loadAnnotations = useCallback(async (bookId: string) => {
+    const res = await fetch(`/api/books/${bookId}/annotations`, { credentials: "include" });
+    if (res.ok) {
+      setAnnotations((await res.json()) as AnnotationDto[]);
+    }
+  }, []);
+
+  const handleUploadBook = async (payload: { file: File; title: string; author: string }) => {
+    const formData = new FormData();
+    formData.append("file", payload.file);
+    formData.append("title", payload.title);
+    if (payload.author) formData.append("author", payload.author);
+
+    const res = await fetch("/api/books", {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+    if (res.ok) {
+      const created = (await res.json()) as Book;
+      setBooks((prev) => [created, ...prev]);
+      setSelectedBookId(created.id);
+      setStatusMessage(`已上傳：${created.title}`);
+    } else {
+      const err = (await res.json()) as { error?: string };
+      setStatusMessage(`上傳失敗：${err.error ?? res.status}`);
+    }
+  };
+
+  const handleUpdatePreferences = async (patch: UpdatePreferencesInput) => {
+    setPreferences((prev) => ({ ...prev, ...patch }));
+    const res = await fetch("/api/preferences", {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      setPreferences((await res.json()) as UserPreferences);
+    }
+  };
+
+  const handleChangeBookStatus = async (bookId: string, status: BookStatus) => {
+    const target = books.find((b) => b.id === bookId);
+    const res = await fetch(`/api/books/${bookId}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      const updated = (await res.json()) as Book;
+      setBooks((prev) => prev.map((b) => (b.id === bookId ? updated : b)));
+      setStatusMessage(`已將「${target?.title ?? "書籍"}」移至 ${STATUS_DISPLAY[status]}`);
+    } else {
+      setStatusMessage(`狀態更新失敗 (${res.status})`);
+    }
+  };
+
+  const handleDeleteBook = async (bookId: string) => {
+    const res = await fetch(`/api/books/${bookId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (res.ok) {
+      setBooks((prev) => prev.filter((b) => b.id !== bookId));
+      if (selectedBookId === bookId) {
+        setSelectedBookId(null);
+        setAnnotations([]);
+      }
+      setStatusMessage("已刪除書籍");
+    }
+  };
+
+  const handleOpenBook = async (bookId: string) => {
+    const target = books.find((b) => b.id === bookId) ?? null;
+    setSelectedBookId(bookId);
+    setPdfChapters([]);
+    setPdfJumpPage(undefined);
+    setNoteColorFilter("all");
+    setAiResponseText(null);
+    setActiveTab("reader");
+
+    const shouldRestoreTextView =
+      target?.format === "pdf" && Boolean(target.lastLocation?.startsWith("pdf-text:"));
+
+    if (shouldRestoreTextView && target) {
+      const cached = pdfTextCache[bookId];
+      if (cached && cached.length > 0) {
+        setPdfChapters(cached);
+        setPdfTextViewActive(true);
+      } else {
+        setPdfTextViewActive(false);
+        setPdfConvertingText(true);
+        try {
+          const result = await convertPdfToTextChapters(`/api/books/${bookId}/file`);
+          if (!result.needsApiKey && result.chapters.length > 0) {
+            setPdfTextCache((prev) => ({ ...prev, [bookId]: result.chapters }));
+            setPdfChapters(result.chapters);
+            setPdfTextViewActive(true);
+          }
+        } catch {
+          setPdfTextViewActive(false);
+        } finally {
+          setPdfConvertingText(false);
+        }
+      }
+    } else {
+      setPdfTextViewActive(false);
+    }
+
+    await loadAnnotations(bookId);
+  };
+
+  const handleTogglePdfTextView = async () => {
+    if (!activeBook || activeBook.format !== "pdf") return;
+    const currentPage = parsePdfPageFromLocation(activeBook.lastLocation);
+    const totalPages = Math.max(1, pdfChapters.length);
+    const pct = Math.min(100, Math.round((currentPage / totalPages) * 100));
+
+    if (pdfTextViewActive) {
+      setPdfTextViewActive(false);
+      setPdfJumpPage(currentPage);
+      await handleProgressChange(pct, `page:${currentPage}`);
+      return;
+    }
+
+    const cached = pdfTextCache[activeBook.id];
+    if (cached && cached.length > 0) {
+      setPdfChapters(cached);
+      setPdfTextViewActive(true);
+      await handleProgressChange(pct, `pdf-text:${currentPage}`);
+      return;
+    }
+
+    setPdfConvertingText(true);
+    setStatusMessage("正在將整份 PDF 轉換為可選取文字閱讀模式...");
+    try {
+      const result = await convertPdfToTextChapters(`/api/books/${activeBook.id}/file`);
+      if (result.needsApiKey) {
+        setStatusMessage(
+          "此 PDF 為掃描圖片版，請先至「設定」頁填寫 BYOK API Key 後再執行整份轉文字。",
+        );
+        return;
+      }
+      setPdfTextCache((prev) => ({ ...prev, [activeBook.id]: result.chapters }));
+      setPdfChapters(result.chapters);
+      setPdfTextViewActive(true);
+      const nextTotal = Math.max(1, result.chapters.length);
+      await handleProgressChange(
+        Math.min(100, Math.round((currentPage / nextTotal) * 100)),
+        `pdf-text:${currentPage}`,
+      );
+      setStatusMessage(`已將 ${result.chapters.length} 頁轉換為純文字閱讀模式，可直接反白選字劃線`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : "PDF 轉文字失敗");
+    } finally {
+      setPdfConvertingText(false);
+    }
+  };
+
+  const handlePdfLoaded = useCallback(
+    (info: { numPages: number; chapters: BookChapterContent[]; hasTextLayer: boolean }) => {
+      setPdfChapters(info.chapters);
+    },
+    [],
+  );
+
+  const handleOcrAnnotation = async (annotationId: string) => {
+    setStatusMessage("正在辨識截圖文字 (AI OCR)...");
+    const res = await fetch("/api/ai/ocr", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ annotationId }),
+    });
+    if (res.status === 422) {
+      setStatusMessage("尚未設定 BYOK API Key，請先至「設定」頁儲存金鑰後再使用 AI OCR。");
+      return;
+    }
+    if (res.ok) {
+      const data = (await res.json()) as { text: string };
+      setAnnotations((prev) =>
+        prev.map((a) => (a.id === annotationId ? { ...a, noteMarkdown: data.text } : a)),
+      );
+      setStatusMessage("已完成圖片文字辨識並寫入筆記");
+    } else {
+      setStatusMessage(`圖片文字辨識失敗 (${res.status})`);
+    }
+  };
+
+  const handleProgressChange = useCallback(
+    async (progressPercent: number, lastLocation: string) => {
+      if (!selectedBookId) return;
+      const res = await fetch(`/api/books/${selectedBookId}/progress`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ progressPercent, lastLocation }),
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as Book;
+        setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      }
+    },
+    [selectedBookId],
+  );
+
+  const handleAskAi = async (mode: "explain" | "translate" | "ask", selection: string) => {
+    setAiResponseText("AI 思考中...");
+    const res = await fetch("/api/ai/assist", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mode,
+        selection,
+        bookTitle: activeBook?.title,
+      }),
+    });
+
+    if (res.status === 422) {
+      setAiResponseText("尚未設定 BYOK API Key，請先前往「設定」頁填寫金鑰。");
+      return;
+    }
+    if (!res.ok) {
+      setAiResponseText(`AI 請求失敗 (${res.status})`);
+      return;
+    }
+
+    const raw = await res.text();
+    const parts: string[] = [];
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.startsWith("data: ")) continue;
+      const payload = line.slice(6).trim();
+      if (payload === "[DONE]") break;
+      try {
+        const parsed = JSON.parse(payload) as { delta?: string };
+        if (parsed.delta) parts.push(parsed.delta);
+      } catch {
+        // Ignore malformed SSE lines
+      }
+    }
+    setAiResponseText(parts.join("") || "（無回覆內容）");
+  };
+
+  const handleSwitchTab = async (tab: ActiveTab) => {
+    if (activeTab === "reader" && selectedBookId && tab !== "reader") {
+      await flushReadingSession(selectedBookId);
+    }
+    setActiveTab(tab);
+    if (tab === "stats") {
+      const res = await fetch("/api/stats", { credentials: "include" });
+      if (res.ok) {
+        setStats((await res.json()) as ReadingStats);
+      }
+    }
+  };
+
+  const handleCreateHighlight = async (payload: {
+    colorKey: HighlightColorKey;
+    textQuote: string;
+    chapterTitle: string;
+  }) => {
+    if (!selectedBookId) {
+      setAnnotations((prev) => [
+        ...prev,
+        {
+          id: `demo-${Date.now()}`,
+          bookId: "demo",
+          type: "highlight",
+          colorKey: payload.colorKey,
+          chapterTitle: payload.chapterTitle,
+          location: "demo:selection",
+          textQuote: payload.textQuote,
+          noteMarkdown: null,
+          imageStorageKey: null,
+        },
+      ]);
+      setStatusMessage(`已劃線（${payload.textQuote.slice(0, 24)}）`);
+      return;
+    }
+    const res = await fetch(`/api/books/${selectedBookId}/annotations`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        colorKey: payload.colorKey,
+        chapterTitle: payload.chapterTitle,
+        location: "cfi:/6/2",
+        textQuote: payload.textQuote,
+        noteMarkdown: null,
+      }),
+    });
+    if (res.ok) {
+      const created = (await res.json()) as AnnotationDto;
+      setAnnotations((prev) => [...prev, created]);
+      setStatusMessage("已新增劃線筆記");
+    }
+  };
+
+  const handleDeleteAnnotation = async (annotationId: string) => {
+    if (annotationId.startsWith("demo-")) {
+      setAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
+      setStatusMessage("已刪除劃線筆記");
+      return;
+    }
+    const res = await fetch(`/api/annotations/${annotationId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (res.ok) {
+      setAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
+      setStatusMessage("已刪除劃線筆記");
+    }
+  };
+
+  const handleCapturePdfCrop = async (payload: { page: number; blob: Blob; cropRect: Rect2D }) => {
+    if (!selectedBookId) return;
+    const formData = new FormData();
+    formData.append("file", payload.blob, `crop-p${payload.page}.png`);
+    formData.append("page", String(payload.page));
+    formData.append("colorKey", "blue");
+    formData.append("chapterTitle", `Page ${payload.page}`);
+    formData.append("cropRect", JSON.stringify(payload.cropRect));
+
+    const res = await fetch(`/api/books/${selectedBookId}/annotations/crop`, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+    if (res.ok) {
+      const created = (await res.json()) as AnnotationDto;
+      setAnnotations((prev) => [...prev, created]);
+      setStatusMessage(`已擷取第 ${payload.page} 頁區域截圖`);
+    }
+  };
+
+  const handleSaveSummary = async (payload: { area: string; summaryMarkdown: string }) => {
+    if (!selectedBookId) return;
+    const res = await fetch(`/api/books/${selectedBookId}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const updated = (await res.json()) as Book;
+      setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      setStatusMessage("已儲存整書總結");
+    }
+  };
+
+  const handleExport = async (payload: ExportRequestPayload) => {
+    if (!selectedBookId) return;
+    const res = await fetch(`/api/books/${selectedBookId}/export`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = payload.mode === "atomic_card" ? "siftleaf-cards.zip" : "siftleaf-note.md";
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMessage("已觸發 Obsidian 匯出下載");
+    }
+  };
+
+  const handleSaveAiKey = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!aiKeyInput.trim()) return;
+    const res = await fetch("/api/ai/config", {
+      method: "PUT",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: "openai",
+        model: aiModelInput,
+        apiKey: aiKeyInput.trim(),
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { maskedApiKey: string };
+      setAiMaskedKey(data.maskedApiKey);
+      setAiKeyInput("");
+      setStatusMessage(`BYOK Key 已加密儲存（${data.maskedApiKey}）`);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    setUser(null);
+  };
+
+  const filteredAnnotations = useMemo(() => {
+    if (noteColorFilter === "all") return annotations;
+    return annotations.filter((a) => a.colorKey === noteColorFilter);
+  }, [annotations, noteColorFilter]);
+
+  if (!authChecked) {
+    return (
+      <main
+        className="min-h-screen flex items-center justify-center text-sm"
+        style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-secondary)" }}
+      >
+        載入 Siftleaf 中...
+      </main>
+    );
+  }
+
+  if (!user) {
+    return <LoginView apiBaseUrl="" />;
+  }
+
+  const orderedPalette = [...preferences.highlightPalette].sort((a, b) => a.order - b.order);
 
   return (
-    <main
-      className="min-h-screen flex flex-col items-center justify-center p-6"
+    <div
+      className="min-h-screen flex flex-col"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
-      <div
-        className="w-full max-w-md p-6 border"
+      <nav
+        className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
-          borderRadius: "var(--radius-md)",
         }}
       >
-        <div className="flex items-center gap-2.5 mb-4">
+        <div className="flex items-center gap-2.5">
           <span style={{ color: "var(--accent-primary)" }}>
-            <SiftleafLogo size={28} />
+            <SiftleafLogo size={24} />
           </span>
-          <h1 className="text-lg font-semibold tracking-tight">Siftleaf</h1>
+          <h1 className="text-base font-semibold tracking-tight">Siftleaf</h1>
         </div>
-        <p className="text-sm mb-6" style={{ color: "var(--text-secondary)" }}>
-          Distraction-free EPUB / PDF reader with BYOK AI and Obsidian export.
-        </p>
 
-        <div className="space-y-4">
-          <div>
-            <p className="text-xs font-medium mb-2" style={{ color: "var(--text-muted)" }}>
-              Theme
-            </p>
-            <div className="flex gap-2">
-              {THEME_MODES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setTheme(mode)}
-                  className="px-3 py-1.5 text-xs font-medium border cursor-pointer"
-                  style={{
-                    borderRadius: "var(--radius-sm)",
-                    borderColor: theme === mode ? "var(--accent-primary)" : "var(--border-subtle)",
-                    backgroundColor: theme === mode ? "var(--accent-subtle)" : "var(--bg-elevated)",
-                    color: theme === mode ? "var(--accent-primary)" : "var(--text-primary)",
-                  }}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+        <div className="flex items-center gap-2">
+          {(
+            [
+              ["library", "書庫"],
+              ["reader", "閱讀器"],
+              ["stats", "閱讀統計"],
+              ["settings", "設定"],
+            ] as const
+          ).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => void handleSwitchTab(tab)}
+              className="px-3 py-1 text-xs font-medium border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor: activeTab === tab ? "var(--accent-primary)" : "var(--border-subtle)",
+                backgroundColor: activeTab === tab ? "var(--accent-subtle)" : "var(--bg-elevated)",
+                color: activeTab === tab ? "var(--accent-primary)" : "var(--text-secondary)",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-3 text-xs">
+          <span style={{ color: "var(--text-secondary)" }}>{user.name}</span>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="px-2.5 py-1 border cursor-pointer"
+            style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+          >
+            登出
+          </button>
+        </div>
+      </nav>
+
+      {statusMessage && (
+        <div
+          role="status"
+          data-testid="status-toast"
+          className="fixed top-14 right-4 z-50 px-4 py-2 text-xs border shadow-sm flex items-center gap-3"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--accent-primary)",
+            color: "var(--accent-primary)",
+            borderRadius: "var(--radius-md)",
+          }}
+        >
+          <span>{statusMessage}</span>
+          <button type="button" onClick={() => setStatusMessage(null)} className="cursor-pointer">
+            關閉
+          </button>
+        </div>
+      )}
+
+      {activeTab === "library" && (
+        <main className="max-w-4xl w-full mx-auto p-6 space-y-6">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">我的書庫</h2>
+            <button
+              type="button"
+              onClick={() => setShowUploadModal(true)}
+              className="px-3.5 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: "var(--accent-primary)",
+                color: "var(--accent-contrast)",
+                borderRadius: "var(--radius-sm)",
+              }}
+            >
+              + 上傳 EPUB / PDF
+            </button>
           </div>
 
-          <div>
-            <p className="text-xs font-medium mb-2" style={{ color: "var(--text-muted)" }}>
-              Accent
-            </p>
-            <div className="flex gap-2">
-              {ACCENT_MODES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setAccent(mode)}
-                  className="px-3 py-1.5 text-xs font-medium border cursor-pointer"
+          <UploadBookModal
+            isOpen={showUploadModal}
+            onClose={() => setShowUploadModal(false)}
+            onUpload={handleUploadBook}
+          />
+
+          <LibraryView
+            books={books}
+            onOpenBook={handleOpenBook}
+            onChangeStatus={handleChangeBookStatus}
+            onDeleteBook={handleDeleteBook}
+          />
+        </main>
+      )}
+
+      {activeTab === "reader" && (
+        <ReaderShell
+          title={activeBook?.title ?? "Siftleaf Demo Book"}
+          format={activeBook?.format ?? "epub"}
+          defaultReadingMode={preferences.readingMode}
+          initialLocation={activeBook?.lastLocation ?? null}
+          chapters={
+            activeBook?.format === "pdf"
+              ? pdfTextViewActive && pdfTextCache[activeBook.id]
+                ? pdfTextCache[activeBook.id]!
+                : pdfChapters
+              : activeBook?.format === "epub"
+                ? (epubChapters ?? [])
+                : DEMO_CHAPTERS
+          }
+          palette={preferences.highlightPalette}
+          highlights={annotations
+            .filter((a) => Boolean(a.textQuote))
+            .map((a) => ({
+              id: a.id,
+              colorKey: a.colorKey,
+              textQuote: a.textQuote!,
+            }))}
+          pdfTextViewActive={pdfTextViewActive}
+          pdfConvertingText={pdfConvertingText}
+          onTogglePdfTextView={
+            activeBook?.format === "pdf" ? () => void handleTogglePdfTextView() : undefined
+          }
+          onProgressChange={(pct, loc) => {
+            if (activeBook?.format === "pdf" && pdfTextViewActive) {
+              const pageNum = parsePdfPageFromLocation(loc);
+              void handleProgressChange(pct, `pdf-text:${pageNum}`);
+            } else {
+              void handleProgressChange(pct, loc);
+            }
+          }}
+          onSelectChapter={(chapterId) => {
+            if (activeBook?.format === "pdf" && !pdfTextViewActive) {
+              const pageNum = parsePdfPageFromLocation(chapterId);
+              setPdfJumpPage(pageNum);
+              const total = Math.max(1, pdfChapters.length);
+              void handleProgressChange(Math.round((pageNum / total) * 100), `page:${pageNum}`);
+            }
+          }}
+          onCreateHighlight={handleCreateHighlight}
+          onAskAi={handleAskAi}
+          renderCustomCanvas={
+            activeBook?.format === "pdf" && !pdfTextViewActive
+              ? ({ readingMode, cropMode, onExitCropMode }) => {
+                  const initialPage = parsePdfPageFromLocation(activeBook.lastLocation);
+                  return (
+                    <PdfReaderCanvas
+                      fileUrl={`/api/books/${activeBook.id}/file`}
+                      readingMode={readingMode}
+                      cropMode={cropMode}
+                      initialPage={initialPage}
+                      externalPage={pdfJumpPage}
+                      onDocumentLoaded={handlePdfLoaded}
+                      onPageChange={(page, total) =>
+                        void handleProgressChange(
+                          Math.round((page / Math.max(1, total)) * 100),
+                          `page:${page}`,
+                        )
+                      }
+                      onCaptureCrop={async (payload) => {
+                        await handleCapturePdfCrop(payload);
+                        onExitCropMode();
+                      }}
+                    />
+                  );
+                }
+              : undefined
+          }
+          rightPanel={
+            <div className="space-y-4">
+              {/* Semantic color filter chips (clarified: filter notes, not create) */}
+              <div className="space-y-2" data-testid="notes-color-filter">
+                <p className="text-xs font-semibold">依螢光筆篩選筆記</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setNoteColorFilter("all")}
+                    className="px-2 py-1 text-xs border cursor-pointer"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        noteColorFilter === "all"
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        noteColorFilter === "all" ? "var(--accent-subtle)" : "var(--bg-elevated)",
+                      color:
+                        noteColorFilter === "all"
+                          ? "var(--accent-primary)"
+                          : "var(--text-secondary)",
+                    }}
+                  >
+                    全部 ({annotations.length})
+                  </button>
+                  {orderedPalette.map((item) => {
+                    const count = annotations.filter((a) => a.colorKey === item.key).length;
+                    const active = noteColorFilter === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setNoteColorFilter(item.key)}
+                        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs border cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: active ? "var(--accent-primary)" : "var(--border-subtle)",
+                          backgroundColor: active ? "var(--accent-subtle)" : "var(--bg-elevated)",
+                          color: active ? "var(--accent-primary)" : "var(--text-secondary)",
+                        }}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: `var(--hl-${item.key}-edge)` }}
+                          aria-hidden="true"
+                        />
+                        {item.label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold">
+                  本書劃線與截圖（{filteredAnnotations.length}）
+                </h3>
+                {filteredAnnotations.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    在閱讀畫布反白選取文字即可劃線，或在 PDF 模式按 S 框選截圖。
+                  </p>
+                ) : (
+                  filteredAnnotations.map((ann) => (
+                    <div
+                      key={ann.id}
+                      data-testid={`note-card-${ann.id}`}
+                      className="p-2.5 border text-xs space-y-1.5"
+                      style={{
+                        backgroundColor: "var(--bg-elevated)",
+                        borderColor: "var(--border-subtle)",
+                        borderLeftWidth: "3px",
+                        borderLeftColor: `var(--hl-${ann.colorKey}-edge)`,
+                        borderRadius: "var(--radius-sm)",
+                      }}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="flex-1">{ann.textQuote ?? `[PDF 截圖 · ${ann.location}]`}</p>
+                        <button
+                          type="button"
+                          aria-label={`刪除筆記 ${ann.id}`}
+                          onClick={() => handleDeleteAnnotation(ann.id)}
+                          className="px-1.5 py-0.5 text-xs border shrink-0 cursor-pointer"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--status-danger)",
+                          }}
+                        >
+                          刪除
+                        </button>
+                      </div>
+                      {ann.type === "pdf_crop" && ann.imageStorageKey && (
+                        <div className="space-y-1.5">
+                          <img
+                            src={`/api/annotations/${ann.id}/image`}
+                            alt="PDF 區域截圖"
+                            className="max-w-full rounded border"
+                            style={{ borderColor: "var(--border-subtle)" }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleOcrAnnotation(ann.id)}
+                            className="px-2 py-1 text-xs border cursor-pointer"
+                            style={{
+                              borderRadius: "var(--radius-sm)",
+                              borderColor: "var(--accent-primary)",
+                              color: "var(--accent-primary)",
+                              backgroundColor: "var(--accent-subtle)",
+                            }}
+                          >
+                            辨識圖片文字 (OCR)
+                          </button>
+                        </div>
+                      )}
+                      {ann.noteMarkdown && (
+                        <p style={{ color: "var(--text-secondary)" }}>{ann.noteMarkdown}</p>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {aiResponseText && (
+                <div
+                  data-testid="ai-assistant-response"
+                  className="p-3 border text-xs space-y-1"
                   style={{
+                    backgroundColor: "var(--accent-subtle)",
+                    borderColor: "var(--accent-primary)",
                     borderRadius: "var(--radius-sm)",
-                    borderColor: accent === mode ? "var(--accent-primary)" : "var(--border-subtle)",
-                    backgroundColor:
-                      accent === mode ? "var(--accent-primary)" : "var(--bg-elevated)",
-                    color: accent === mode ? "var(--accent-contrast)" : "var(--text-primary)",
                   }}
                 >
-                  {mode}
-                </button>
-              ))}
+                  <p className="font-semibold" style={{ color: "var(--accent-primary)" }}>
+                    AI 閱讀助手
+                  </p>
+                  <p>{aiResponseText}</p>
+                </div>
+              )}
+
+              <BookSummaryEditor
+                initialArea={activeBook?.area ?? "Finance & Trading"}
+                initialSummary={activeBook?.summaryMarkdown ?? ""}
+                onSave={handleSaveSummary}
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowExportModal((v) => !v)}
+                className="w-full py-2 text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: "var(--accent-primary)",
+                  color: "var(--accent-contrast)",
+                  borderRadius: "var(--radius-sm)",
+                }}
+              >
+                開啟 Obsidian 匯出預覽
+              </button>
+
+              {showExportModal && (
+                <ObsidianExportModal
+                  bookTitle={activeBook?.title ?? "Siftleaf Demo Book"}
+                  author={activeBook?.author ?? "Siftleaf"}
+                  area={activeBook?.area ?? "Reading"}
+                  tags={activeBook?.tags ?? []}
+                  progressPercent={activeBook?.progressPercent ?? 0}
+                  summaryMarkdown={activeBook?.summaryMarkdown ?? null}
+                  palette={preferences.highlightPalette}
+                  annotations={annotations.map((a) => ({
+                    id: a.id,
+                    type: a.type,
+                    colorKey: a.colorKey,
+                    chapterTitle: a.chapterTitle,
+                    textQuote: a.textQuote,
+                    noteMarkdown: a.noteMarkdown,
+                    imageRelativePath: null,
+                  }))}
+                  atomicCards={[
+                    {
+                      title: "Focus First Reading",
+                      tags: ["reading", "focus"],
+                      coreInsight: "Collapsing sidebars by default eliminates reading friction.",
+                      relatedLinks: ["[[Productivity]]"],
+                      source: activeBook?.title ?? "Siftleaf Demo Book",
+                    },
+                  ]}
+                  onExport={handleExport}
+                />
+              )}
             </div>
-          </div>
-        </div>
-      </div>
-    </main>
+          }
+        />
+      )}
+
+      {activeTab === "stats" && (
+        <main className="max-w-4xl w-full mx-auto p-6">
+          <StatsDashboard stats={stats} />
+        </main>
+      )}
+
+      {activeTab === "settings" && (
+        <main className="max-w-2xl w-full mx-auto p-6 space-y-6">
+          <PreferencesPanel preferences={preferences} onUpdate={handleUpdatePreferences} />
+
+          <form
+            onSubmit={handleSaveAiKey}
+            className="p-6 border space-y-3"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-subtle)",
+              borderRadius: "var(--radius-md)",
+            }}
+          >
+            <h2 className="text-base font-semibold">BYOK AI 設定（AES-256-GCM 加密）</h2>
+            {aiMaskedKey && (
+              <p className="text-xs" style={{ color: "var(--status-success)" }}>
+                目前已設定金鑰：{aiMaskedKey}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                aria-label="AI Model"
+                value={aiModelInput}
+                onChange={(e) => setAiModelInput(e.target.value)}
+                className="px-2.5 py-1.5 text-xs border"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  borderColor: "var(--border-subtle)",
+                  borderRadius: "var(--radius-sm)",
+                }}
+              />
+              <input
+                type="password"
+                aria-label="BYOK API Key"
+                placeholder="sk-..."
+                value={aiKeyInput}
+                onChange={(e) => setAiKeyInput(e.target.value)}
+                className="flex-1 px-2.5 py-1.5 text-xs border"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  borderColor: "var(--border-subtle)",
+                  borderRadius: "var(--radius-sm)",
+                }}
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 text-xs font-medium cursor-pointer"
+                style={{
+                  backgroundColor: "var(--accent-primary)",
+                  color: "var(--accent-contrast)",
+                  borderRadius: "var(--radius-sm)",
+                }}
+              >
+                儲存金鑰
+              </button>
+            </div>
+          </form>
+        </main>
+      )}
+    </div>
   );
 }
 
-export function App() {
+export function App(props: AppProps = {}) {
   return (
     <AppearanceProvider>
-      <ShellPreview />
+      <Workbench {...props} />
     </AppearanceProvider>
   );
 }

@@ -22,6 +22,10 @@ export const FONT_FAMILIES = ["sans", "serif"] as const;
 export const FontFamilySchema = z.enum(FONT_FAMILIES);
 export type FontFamily = z.infer<typeof FontFamilySchema>;
 
+export const READING_MODES = ["paginated", "scrolled"] as const;
+export const ReadingModeSchema = z.enum(READING_MODES);
+export type ReadingMode = z.infer<typeof ReadingModeSchema>;
+
 export const HighlightPaletteSchema = z
   .array(HighlightColorDefinitionSchema)
   .length(5)
@@ -36,6 +40,7 @@ export const UserPreferencesSchema = z.object({
   theme: ThemeModeSchema,
   accentColor: AccentModeSchema,
   fontFamily: FontFamilySchema,
+  readingMode: ReadingModeSchema,
   fontSize: z.number().int().min(16).max(22),
   lineHeight: z.number().min(1.6).max(2.0),
   highlightPalette: HighlightPaletteSchema,
@@ -49,6 +54,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   theme: DEFAULT_THEME,
   accentColor: DEFAULT_ACCENT,
   fontFamily: "sans",
+  readingMode: "paginated",
   fontSize: 18,
   lineHeight: 1.8,
   highlightPalette: DEFAULT_HIGHLIGHT_PALETTE.map((item) => ({ ...item })),
