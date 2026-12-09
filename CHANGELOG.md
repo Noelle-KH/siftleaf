@@ -5,6 +5,15 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-09
+
+### Added
+- **M5 Obsidian 雙形態匯出與 MVP 正式版**：
+  - **`@siftleaf/shared`**：實作零 `eval` Obsidian 模板渲染引擎（YAML 特殊字元轉義、安全 slugify、圖片相對路徑 `assets/<slug>/fig-01.png`、形態 A 整書知識筆記支援章節／語意分組、形態 B `Card.md` 原子卡片渲染）。
+  - **`@siftleaf/api`**：新增 `export_templates` 資料表（完整達成 11 張多租戶資料表）、`ExportService`、自訂模板 CRUD（`/api/export-templates`）、`POST /api/books/:id/export`（支援 `.md` 與 `JSZip` `.zip` 雙形態打包並通過解包與 IDOR 整合測試）。
+  - **`@siftleaf/web`**：新增 `ObsidianExportModal`（形態 A / B 切換、章節／語意分組即時預覽與匯出觸發）。
+  - **專案與部署文件**：新增 `README.md` 與 `docs/06-DEPLOYMENT.md`（Cloudflare Pages + Render + Turso + Cloudflare R2 部署指南）。
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

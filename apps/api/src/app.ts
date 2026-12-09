@@ -19,6 +19,7 @@ import { registerAiRoutes } from "./routes/ai.js";
 import { registerAnnotationRoutes } from "./routes/annotations.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBookRoutes } from "./routes/books.js";
+import { registerExportRoutes } from "./routes/export.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerPreferencesRoutes } from "./routes/preferences.js";
 import { registerStatsRoutes } from "./routes/stats.js";
@@ -26,6 +27,7 @@ import { AiService } from "./services/ai.service.js";
 import { AnnotationService } from "./services/annotation.service.js";
 import { AuthService } from "./services/auth.service.js";
 import { BookService } from "./services/book.service.js";
+import { ExportService } from "./services/export.service.js";
 import { PreferencesService } from "./services/preferences.service.js";
 import { StatsService } from "./services/stats.service.js";
 
@@ -70,6 +72,15 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     clock,
   );
 
+  const exportService = new ExportService(
+    deps.db,
+    bookService,
+    annotationService,
+    preferencesService,
+    storage,
+    clock,
+  );
+
   await registerHealthRoutes(app);
   await registerAuthRoutes(app, {
     authService,
@@ -81,6 +92,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   await registerStatsRoutes(app, { authService, statsService });
   await registerAnnotationRoutes(app, { authService, annotationService, storage });
   await registerAiRoutes(app, { authService, aiService });
+  await registerExportRoutes(app, { authService, exportService });
 
   return app;
 }

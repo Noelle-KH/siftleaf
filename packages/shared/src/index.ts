@@ -91,3 +91,14 @@ export {
   type MaskedAiConfig,
   type UpsertAiConfigInput,
 } from "./schemas/ai.js";
+
+export {
+  buildRelativeImagePath,
+  DEFAULT_BOOK_NOTE_TEMPLATE,
+  escapeYamlString,
+  renderAtomicCardMarkdown,
+  renderBookNoteMarkdown,
+  slugifyFilename,
+  type BookNoteRenderInput,
+  type ExportAnnotationItem,
+} from "./obsidian/renderer.js";
