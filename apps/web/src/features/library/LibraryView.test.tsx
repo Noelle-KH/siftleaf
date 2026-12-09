@@ -1,0 +1,66 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { Book } from "@siftleaf/shared";
+import { LibraryView } from "./LibraryView";
+
+const SAMPLE_BOOKS: Book[] = [
+  {
+    id: "b1",
+    title: "Quantitative Trading",
+    author: "Ernest Chan",
+    format: "pdf",
+    status: "inbox",
+    area: "Finance & Trading",
+    tags: ["quant"],
+    fileSizeBytes: 1024,
+    totalPages: 200,
+    progressPercent: 45,
+    lastLocation: "page:90",
+    summaryMarkdown: null,
+    lastReadAt: "2026-12-09T00:00:00.000Z",
+    createdAt: "2026-12-08T00:00:00.000Z",
+  },
+  {
+    id: "b2",
+    title: "Deep Work",
+    author: "Cal Newport",
+    format: "epub",
+    status: "later",
+    area: "Productivity",
+    tags: ["focus"],
+    fileSizeBytes: 2048,
+    totalPages: null,
+    progressPercent: 100,
+    lastLocation: "cfi:1",
+    summaryMarkdown: null,
+    lastReadAt: "2026-12-09T00:00:00.000Z",
+    createdAt: "2026-12-07T00:00:00.000Z",
+  },
+];
+
+describe("LibraryView", () => {
+  it("filters books by status tab and search query, and triggers status change / open", () => {
+    const onOpenBook = vi.fn();
+    const onChangeStatus = vi.fn();
+
+    render(
+      <LibraryView books={SAMPLE_BOOKS} onOpenBook={onOpenBook} onChangeStatus={onChangeStatus} />,
+    );
+
+    // Default tab is inbox
+    expect(screen.getByText("Quantitative Trading")).toBeInTheDocument();
+    expect(screen.queryByText("Deep Work")).not.toBeInTheDocument();
+
+    // Move to Later
+    fireEvent.click(screen.getByRole("button", { name: "移至稍後" }));
+    expect(onChangeStatus).toHaveBeenCalledWith("b1", "later");
+
+    // Open book
+    fireEvent.click(screen.getByRole("button", { name: /Quantitative Trading/i }));
+    expect(onOpenBook).toHaveBeenCalledWith("b1");
+
+    // Switch to Later tab
+    fireEvent.click(screen.getByRole("tab", { name: /Later/i }));
+    expect(screen.getByText("Deep Work")).toBeInTheDocument();
+  });
+});

@@ -17,3 +17,16 @@ export interface ClockPort {
 export const SystemClock: ClockPort = {
   now: () => Date.now(),
 };
+
+export interface StoredObject {
+  body: Buffer;
+  contentType: string;
+  size: number;
+}
+
+export interface StoragePort {
+  put(key: string, body: Buffer, contentType: string): Promise<void>;
+  get(key: string): Promise<StoredObject | null>;
+  getRange(key: string, start: number, end: number): Promise<Buffer | null>;
+  delete(key: string): Promise<void>;
+}

@@ -35,3 +35,26 @@ export {
   type User,
   type UserPreferences,
 } from "./schemas/auth-prefs.js";
+
+export {
+  BOOK_FORMATS,
+  BOOK_STATUSES,
+  BookFormatSchema,
+  BookSchema,
+  BookStatusSchema,
+  ReadingStatsSchema,
+  RecordReadingSessionInputSchema,
+  StatsRangeSchema,
+  UpdateBookInputSchema,
+  UpdateProgressInputSchema,
+  type Book,
+  type BookFormat,
+  type BookStatus,
+  type ReadingStats,
+  type RecordReadingSessionInput,
+  type StatsRange,
+  type UpdateBookInput,
+  type UpdateProgressInput,
+} from "./schemas/books.js";
+
+export { ReadingIdleTimer, type ReadingIdleTimerOptions } from "./reading/idle-timer.js";

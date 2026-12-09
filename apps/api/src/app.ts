@@ -1,17 +1,30 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
+import multipart from "@fastify/multipart";
 import type { AppDatabase } from "./db/client.js";
-import { SystemClock, type ClockPort, type OAuthVerifierPort } from "./domain/ports.js";
+import { MAX_BOOK_FILE_SIZE_BYTES } from "./domain/file-validation.js";
+import {
+  SystemClock,
+  type ClockPort,
+  type OAuthVerifierPort,
+  type StoragePort,
+} from "./domain/ports.js";
 import { FakeOAuthVerifier } from "./infra/fake-oauth.js";
+import { InMemoryStorage } from "./infra/in-memory-storage.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerBookRoutes } from "./routes/books.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerPreferencesRoutes } from "./routes/preferences.js";
+import { registerStatsRoutes } from "./routes/stats.js";
 import { AuthService } from "./services/auth.service.js";
+import { BookService } from "./services/book.service.js";
 import { PreferencesService } from "./services/preferences.service.js";
+import { StatsService } from "./services/stats.service.js";
 
 export interface AppDependencies {
   db: AppDatabase;
   oauth?: OAuthVerifierPort;
+  storage?: StoragePort;
   clock?: ClockPort;
   appOrigin?: string;
   isProduction?: boolean;
@@ -24,13 +37,19 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   });
 
   await app.register(cookie);
+  await app.register(multipart, {
+    limits: {
+      fileSize: MAX_BOOK_FILE_SIZE_BYTES + 1024 * 1024, // allow handler to return clean 413
+      files: 1,
+    },
+  });
 
-  const authService = new AuthService(
-    deps.db,
-    deps.oauth ?? new FakeOAuthVerifier(),
-    deps.clock ?? SystemClock,
-  );
+  const clock = deps.clock ?? SystemClock;
+  const storage = deps.storage ?? new InMemoryStorage();
+  const authService = new AuthService(deps.db, deps.oauth ?? new FakeOAuthVerifier(), clock);
   const preferencesService = new PreferencesService(deps.db);
+  const bookService = new BookService(deps.db, storage, clock);
+  const statsService = new StatsService(deps.db, clock);
 
   await registerHealthRoutes(app);
   await registerAuthRoutes(app, {
@@ -38,10 +57,9 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     appOrigin: deps.appOrigin ?? "http://localhost:5173",
     isProduction: deps.isProduction ?? false,
   });
-  await registerPreferencesRoutes(app, {
-    authService,
-    preferencesService,
-  });
+  await registerPreferencesRoutes(app, { authService, preferencesService });
+  await registerBookRoutes(app, { authService, bookService, storage });
+  await registerStatsRoutes(app, { authService, statsService });
 
   return app;
 }

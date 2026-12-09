@@ -1,0 +1,82 @@
+import type { BookFormat } from "@siftleaf/shared";
+
+export const MAX_BOOK_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100MB
+
+export function detectBookFormat(buffer: Buffer): BookFormat | null {
+  if (buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-") {
+    return "pdf";
+  }
+  // EPUB is a ZIP archive starting with PK\x03\x04
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04
+  ) {
+    return "epub";
+  }
+  return null;
+}
+
+export type BookValidationResult =
+  | { ok: true; format: BookFormat }
+  | { ok: false; statusCode: 400 | 413; error: "FILE_TOO_LARGE" | "INVALID_FILE_FORMAT" };
+
+export function validateUploadedBook(
+  buffer: Buffer,
+  _filename: string,
+  sizeBytes: number,
+): BookValidationResult {
+  if (sizeBytes > MAX_BOOK_FILE_SIZE_BYTES) {
+    return { ok: false, statusCode: 413, error: "FILE_TOO_LARGE" };
+  }
+  const format = detectBookFormat(buffer);
+  if (!format) {
+    return { ok: false, statusCode: 400, error: "INVALID_FILE_FORMAT" };
+  }
+  return { ok: true, format };
+}
+
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+export function parseHttpRange(rangeHeader: string, totalSize: number): ByteRange | null {
+  if (!rangeHeader.startsWith("bytes=") || totalSize <= 0) {
+    return null;
+  }
+  const spec = rangeHeader.slice("bytes=".length).split(",")[0]?.trim();
+  if (!spec) return null;
+
+  const dashIdx = spec.indexOf("-");
+  if (dashIdx === -1) return null;
+
+  const startStr = spec.slice(0, dashIdx).trim();
+  const endStr = spec.slice(dashIdx + 1).trim();
+
+  if (startStr === "") {
+    // Suffix byte range: bytes=-N
+    const suffixLength = Number(endStr);
+    if (!Number.isInteger(suffixLength) || suffixLength <= 0) return null;
+    const start = Math.max(0, totalSize - suffixLength);
+    return { start, end: totalSize - 1 };
+  }
+
+  const start = Number(startStr);
+  if (!Number.isInteger(start) || start < 0 || start >= totalSize) {
+    return null;
+  }
+
+  if (endStr === "") {
+    return { start, end: totalSize - 1 };
+  }
+
+  const requestedEnd = Number(endStr);
+  if (!Number.isInteger(requestedEnd) || requestedEnd < start) {
+    return null;
+  }
+
+  return { start, end: Math.min(requestedEnd, totalSize - 1) };
+}
