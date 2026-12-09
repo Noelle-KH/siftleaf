@@ -57,6 +57,25 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
     },
   });
 
+  const allowedOrigin = (deps.appOrigin ?? "http://localhost:5173").replace(/\/+$/, "");
+  app.addHook("onRequest", async (request, reply) => {
+    const reqOrigin = request.headers.origin;
+    if (reqOrigin && reqOrigin === allowedOrigin) {
+      reply.header("Access-Control-Allow-Origin", allowedOrigin);
+      reply.header("Access-Control-Allow-Credentials", "true");
+      reply.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+      reply.header("Access-Control-Allow-Headers", "Content-Type,Authorization,Range");
+      reply.header(
+        "Access-Control-Expose-Headers",
+        "Content-Range,Accept-Ranges,Content-Length,Content-Disposition",
+      );
+      reply.header("Vary", "Origin");
+    }
+    if (request.method === "OPTIONS") {
+      return reply.code(204).send();
+    }
+  });
+
   const clock = deps.clock ?? SystemClock;
   const storage = deps.storage ?? new InMemoryStorage();
   const authService = new AuthService(deps.db, deps.oauth ?? new FakeOAuthVerifier(), clock);

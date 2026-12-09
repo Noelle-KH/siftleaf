@@ -40,4 +40,22 @@ describe("GET /api/health", () => {
     const result = await client.execute("SELECT 1 AS value");
     expect(result.rows[0]?.value).toBe(1);
   });
+
+  it("handles CORS credentials and OPTIONS preflight for configured appOrigin", async () => {
+    const { db, close } = createDatabase(":memory:");
+    const app = await buildApp({ db, appOrigin: "https://siftleaf.pages.dev" });
+    cleanups.push(async () => {
+      await app.close();
+      close();
+    });
+
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/api/books",
+      headers: { origin: "https://siftleaf.pages.dev" },
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe("https://siftleaf.pages.dev");
+    expect(preflight.headers["access-control-allow-credentials"]).toBe("true");
+  });
 });

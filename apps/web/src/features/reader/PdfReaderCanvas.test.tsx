@@ -32,7 +32,7 @@ describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
   });
 
   it("does not re-fetch or reload PDF document when initialPage prop changes during continuous scroll", async () => {
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn<(input?: unknown) => Promise<unknown>>(async () => ({
       ok: true,
       status: 200,
       arrayBuffer: async () => new ArrayBuffer(8),
@@ -70,7 +70,7 @@ describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
   });
 
   it("supports paginated navigation, zoom controls, and onDocumentLoaded callback", async () => {
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn<(input?: unknown) => Promise<unknown>>(async () => ({
       ok: true,
       status: 200,
       arrayBuffer: async () => new ArrayBuffer(8),
@@ -122,7 +122,7 @@ describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
       { str: "paragraph here.", transform: [12, 0, 0, 12, 140, 600] },
     ]);
 
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn<(input?: unknown) => Promise<unknown>>(async () => ({
       ok: true,
       status: 200,
       arrayBuffer: async () => new ArrayBuffer(8),

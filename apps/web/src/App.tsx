@@ -27,6 +27,7 @@ import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/Pdf
 import { ReaderShell } from "./features/reader/ReaderShell";
 import { PreferencesPanel } from "./features/settings/PreferencesPanel";
 import { StatsDashboard } from "./features/stats/StatsDashboard";
+import { API_BASE_URL, apiUrl } from "./lib/api";
 
 type ActiveTab = "library" | "reader" | "stats" | "settings";
 
@@ -127,10 +128,10 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const loadWorkspaceData = useCallback(async () => {
     const [prefsRes, booksRes, statsRes, aiRes] = await Promise.all([
-      fetch("/api/preferences", { credentials: "include" }),
-      fetch("/api/books", { credentials: "include" }),
-      fetch("/api/stats", { credentials: "include" }),
-      fetch("/api/ai/config", { credentials: "include" }),
+      fetch(apiUrl("/api/preferences"), { credentials: "include" }),
+      fetch(apiUrl("/api/books"), { credentials: "include" }),
+      fetch(apiUrl("/api/stats"), { credentials: "include" }),
+      fetch(apiUrl("/api/ai/config"), { credentials: "include" }),
     ]);
 
     if (prefsRes.ok) {
@@ -162,7 +163,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/auth/me", { credentials: "include" });
+        const res = await fetch(apiUrl("/api/auth/me"), { credentials: "include" });
         if (!active) return;
         if (res.ok) {
           const data = (await res.json()) as { user: User };
@@ -197,7 +198,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
     const startedAt = sessionStartRef.current;
     sessionStartRef.current = now;
-    await fetch("/api/reading-sessions", {
+    await fetch(apiUrl("/api/reading-sessions"), {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -251,7 +252,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/books/${activeBook.id}/file`, { credentials: "include" });
+        const res = await fetch(apiUrl(`/api/books/${activeBook.id}/file`), {
+          credentials: "include",
+        });
         if (!res.ok || cancelled) return;
         const parsed = await parseEpubToChapters(await res.arrayBuffer());
         if (!cancelled && parsed.length > 0) {
@@ -267,7 +270,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   }, [activeBook, skipInitialFetch]);
 
   const loadAnnotations = useCallback(async (bookId: string) => {
-    const res = await fetch(`/api/books/${bookId}/annotations`, { credentials: "include" });
+    const res = await fetch(apiUrl(`/api/books/${bookId}/annotations`), { credentials: "include" });
     if (res.ok) {
       setAnnotations((await res.json()) as AnnotationDto[]);
     }
@@ -279,7 +282,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     formData.append("title", payload.title);
     if (payload.author) formData.append("author", payload.author);
 
-    const res = await fetch("/api/books", {
+    const res = await fetch(apiUrl("/api/books"), {
       method: "POST",
       credentials: "include",
       body: formData,
@@ -297,7 +300,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleUpdatePreferences = async (patch: UpdatePreferencesInput) => {
     setPreferences((prev) => ({ ...prev, ...patch }));
-    const res = await fetch("/api/preferences", {
+    const res = await fetch(apiUrl("/api/preferences"), {
       method: "PATCH",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -310,7 +313,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleChangeBookStatus = async (bookId: string, status: BookStatus) => {
     const target = books.find((b) => b.id === bookId);
-    const res = await fetch(`/api/books/${bookId}`, {
+    const res = await fetch(apiUrl(`/api/books/${bookId}`), {
       method: "PATCH",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -326,7 +329,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   };
 
   const handleDeleteBook = async (bookId: string) => {
-    const res = await fetch(`/api/books/${bookId}`, {
+    const res = await fetch(apiUrl(`/api/books/${bookId}`), {
       method: "DELETE",
       credentials: "include",
     });
@@ -361,7 +364,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         setPdfTextViewActive(false);
         setPdfConvertingText(true);
         try {
-          const result = await convertPdfToTextChapters(`/api/books/${bookId}/file`);
+          const result = await convertPdfToTextChapters(apiUrl(`/api/books/${bookId}/file`));
           if (!result.needsApiKey && result.chapters.length > 0) {
             setPdfTextCache((prev) => ({ ...prev, [bookId]: result.chapters }));
             setPdfChapters(result.chapters);
@@ -404,7 +407,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     setPdfConvertingText(true);
     setStatusMessage("正在將整份 PDF 轉換為可選取文字閱讀模式...");
     try {
-      const result = await convertPdfToTextChapters(`/api/books/${activeBook.id}/file`);
+      const result = await convertPdfToTextChapters(apiUrl(`/api/books/${activeBook.id}/file`));
       if (result.needsApiKey) {
         setStatusMessage(
           "此 PDF 為掃描圖片版，請先至「設定」頁填寫 BYOK API Key 後再執行整份轉文字。",
@@ -436,7 +439,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleOcrAnnotation = async (annotationId: string) => {
     setStatusMessage("正在辨識截圖文字 (AI OCR)...");
-    const res = await fetch("/api/ai/ocr", {
+    const res = await fetch(apiUrl("/api/ai/ocr"), {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -460,7 +463,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const handleProgressChange = useCallback(
     async (progressPercent: number, lastLocation: string) => {
       if (!selectedBookId) return;
-      const res = await fetch(`/api/books/${selectedBookId}/progress`, {
+      const res = await fetch(apiUrl(`/api/books/${selectedBookId}/progress`), {
         method: "PUT",
         credentials: "include",
         headers: { "content-type": "application/json" },
@@ -476,7 +479,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleAskAi = async (mode: "explain" | "translate" | "ask", selection: string) => {
     setAiResponseText("AI 思考中...");
-    const res = await fetch("/api/ai/assist", {
+    const res = await fetch(apiUrl("/api/ai/assist"), {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -518,7 +521,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
     setActiveTab(tab);
     if (tab === "stats") {
-      const res = await fetch("/api/stats", { credentials: "include" });
+      const res = await fetch(apiUrl("/api/stats"), { credentials: "include" });
       if (res.ok) {
         setStats((await res.json()) as ReadingStats);
       }
@@ -548,7 +551,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       setStatusMessage(`已劃線（${payload.textQuote.slice(0, 24)}）`);
       return;
     }
-    const res = await fetch(`/api/books/${selectedBookId}/annotations`, {
+    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations`), {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -573,7 +576,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       setStatusMessage("已刪除劃線筆記");
       return;
     }
-    const res = await fetch(`/api/annotations/${annotationId}`, {
+    const res = await fetch(apiUrl(`/api/annotations/${annotationId}`), {
       method: "DELETE",
       credentials: "include",
     });
@@ -592,7 +595,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     formData.append("chapterTitle", `Page ${payload.page}`);
     formData.append("cropRect", JSON.stringify(payload.cropRect));
 
-    const res = await fetch(`/api/books/${selectedBookId}/annotations/crop`, {
+    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations/crop`), {
       method: "POST",
       credentials: "include",
       body: formData,
@@ -606,7 +609,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleSaveSummary = async (payload: { area: string; summaryMarkdown: string }) => {
     if (!selectedBookId) return;
-    const res = await fetch(`/api/books/${selectedBookId}`, {
+    const res = await fetch(apiUrl(`/api/books/${selectedBookId}`), {
       method: "PATCH",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -621,7 +624,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleExport = async (payload: ExportRequestPayload) => {
     if (!selectedBookId) return;
-    const res = await fetch(`/api/books/${selectedBookId}/export`, {
+    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/export`), {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -642,7 +645,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const handleSaveAiKey = async (event: FormEvent) => {
     event.preventDefault();
     if (!aiKeyInput.trim()) return;
-    const res = await fetch("/api/ai/config", {
+    const res = await fetch(apiUrl("/api/ai/config"), {
       method: "PUT",
       credentials: "include",
       headers: { "content-type": "application/json" },
@@ -661,7 +664,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" });
     setUser(null);
   };
 
@@ -682,7 +685,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   }
 
   if (!user) {
-    return <LoginView apiBaseUrl="" />;
+    return <LoginView apiBaseUrl={API_BASE_URL} />;
   }
 
   const orderedPalette = [...preferences.highlightPalette].sort((a, b) => a.order - b.order);
@@ -849,7 +852,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                   const initialPage = parsePdfPageFromLocation(activeBook.lastLocation);
                   return (
                     <PdfReaderCanvas
-                      fileUrl={`/api/books/${activeBook.id}/file`}
+                      fileUrl={apiUrl(`/api/books/${activeBook.id}/file`)}
                       readingMode={readingMode}
                       cropMode={cropMode}
                       initialPage={initialPage}
@@ -965,7 +968,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                       {ann.type === "pdf_crop" && ann.imageStorageKey && (
                         <div className="space-y-1.5">
                           <img
-                            src={`/api/annotations/${ann.id}/image`}
+                            src={apiUrl(`/api/annotations/${ann.id}/image`)}
                             alt="PDF 區域截圖"
                             className="max-w-full rounded border"
                             style={{ borderColor: "var(--border-subtle)" }}

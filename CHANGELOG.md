@@ -5,6 +5,15 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-09
+
+### Added
+- **正式雲端轉接器與跨網域部署就緒**：
+  - **`CloudflareR2Storage`**（`apps/api/src/infra/r2-storage.ts`）：實作 S3 相容 `StoragePort`（`put` / `get` / `getRange` / `delete`），正式環境自動啟用 R2 私有 Bucket 串流。
+  - **`RealByokAiProvider`**（`apps/api/src/infra/byok-ai-provider.ts`）：實作 OpenAI、OpenAI-Compatible、Gemini 與 Claude 真實 BYOK 呼叫，支援連線測試、SSE 串流對話、結構化 JSON 與 Vision 圖片 OCR。
+  - **跨網域部署支援**：後端新增 `APP_ORIGIN` CORS 憑證白名單與 `OPTIONS` 預檢、正式環境 `SameSite=None; Secure` Session Cookie 與 `MASTER_ENCRYPTION_KEY` 非全零強制檢查；前端新增 `apps/web/src/lib/api.ts`（`VITE_API_BASE_URL`）。
+  - 更新 `.env.example` 與 `docs/06-DEPLOYMENT.md` 完整部署指引。
+
 ## [1.1.0] - 2026-12-09
 
 ### Added
