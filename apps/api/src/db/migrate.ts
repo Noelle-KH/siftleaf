@@ -109,6 +109,18 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created ON ai_usage_ledger(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS export_templates (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    template_body TEXT NOT NULL,
+    group_by TEXT NOT NULL DEFAULT 'chapter',
+    image_path_prefix TEXT NOT NULL DEFAULT 'assets/{{book_slug}}/',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_export_templates_user ON export_templates(user_id)`,
 ];
 
 export async function initSchema(client: Client): Promise<void> {

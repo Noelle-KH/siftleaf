@@ -148,3 +148,19 @@ export const aiUsageLedger = sqliteTable("ai_usage_ledger", {
   completionTokens: integer("completion_tokens").notNull(),
   createdAt: text("created_at").notNull(),
 });
+
+export const exportTemplates = sqliteTable("export_templates", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  mode: text("mode", { enum: ["book_note", "atomic_card"] }).notNull(),
+  templateBody: text("template_body").notNull(),
+  groupBy: text("group_by", { enum: ["chapter", "color"] })
+    .notNull()
+    .default("chapter"),
+  imagePathPrefix: text("image_path_prefix").notNull().default("assets/{{book_slug}}/"),
+  isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull(),
+});
