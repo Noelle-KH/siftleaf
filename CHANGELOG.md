@@ -5,6 +5,28 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-09
+
+### Added
+- **完整本地工作台與真實書籍解析**：
+  - 實作 `LocalDiskStorage`、Vite `/api` 代理與本地開發 OAuth 流程，支援端到端實機互動測試。
+  - 整合 `pdfjs-dist` 真實 PDF 渲染（`PdfReaderCanvas`）、透明文字選取層、PDF Outline／頁碼動態目錄、拖曳區域截圖與 `jszip` 真實 EPUB 章節解析（`epubParser`）。
+  - 新增 **整份圖片 PDF 轉文字（OCR Text View）**（`/api/ai/ocr`、`/api/ai/ocr-page` 與 `convertPdfToTextChapters`），支援依座標重組易讀段落、進度雙向同步（`page:<N>` ↔ `pdf-text:<N>`）、章節快取與重開自動還原。
+  - 新增預設閱讀模式偏好（`paginated` 分頁／`scrolled` 連續捲動），並於 `UploadBookModal` 支援實際 EPUB／PDF 上傳。
+  - 新增 Playwright E2E 完整使用者旅程測試（`e2e/mvp-journey.spec.ts`），涵蓋 Desktop `1440×900` 與 Mobile `390×844` 共 6 條端到端旅程。
+
+### Changed
+- **閱讀介面與排版體驗優化**：
+  - 還原 Figma 設計稿品牌 Logo（`Logo / A`）並修復明體／無襯線字體切換（`data-font`）。
+  - 閱讀器升級為固定視窗三欄獨立捲動架構，頂部導覽列與工具列常駐可視、新增浮動「↑ 頂端」按鈕、移除目錄／筆記按鈕多餘快捷鍵括號符號，並加入 3.5 秒自動關閉 Toast 提示。
+  - 筆記側欄螢光筆改為語意顏色篩選器並補齊刪除劃線／截圖功能；內文反白選取改為浮動 `HighlightToolbar`。
+  - 閱讀閒置計時器（`ReadingIdleTimer`）自動上報至 `/api/reading-sessions` 即時更新閱讀統計。
+
+### Fixed
+- 強化上傳檔案驗證：拒絕缺少 `%%EOF`／物件結構的損壞 PDF 與缺少 `META-INF/container.xml` 的無效 EPUB。
+- 修正 Inbox / Later / Archive 狀態切換篩選與閱讀進度百分比同步。
+- 修正連續捲動模式下進度更新觸發 PDF 重新載入與 `scrollIntoView` 回捲跳頁的回饋迴圈問題，並補上 TDD 單元回歸測試。
+
 ## [1.0.0] - 2026-12-09
 
 ### Added
