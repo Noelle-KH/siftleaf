@@ -235,5 +235,23 @@ describe("M4 BYOK AI API (AES-256-GCM masking, 422 guard, SSE, Map-Reduce, ledge
         })
       ).statusCode,
     ).toBe(400);
+
+    // 4. Full-page PDF OCR endpoint (/api/ai/ocr-page)
+    const ocrPageRes = await app.inject({
+      method: "POST",
+      url: "/api/ai/ocr-page",
+      headers: { cookie: cookieA },
+      payload: { imageBase64: "iVBORw0KGgo=", mimeType: "image/png" },
+    });
+    expect(ocrPageRes.statusCode).toBe(200);
+    expect((ocrPageRes.json() as { text: string }).text).toContain("OCR");
+
+    const badOcrPage = await app.inject({
+      method: "POST",
+      url: "/api/ai/ocr-page",
+      headers: { cookie: cookieA },
+      payload: { imageBase64: "" },
+    });
+    expect(badOcrPage.statusCode).toBe(400);
   });
 });

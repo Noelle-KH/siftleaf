@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
 import { normalizeCropRect, type BookChapterContent, type Rect2D } from "@siftleaf/shared";
+import { apiUrl } from "../../lib/api";
 
 GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -127,7 +128,7 @@ export async function convertPdfToTextChapters(
         await page.render({ canvasContext: ctx, viewport, canvas }).promise;
         const dataUrl = canvas.toDataURL("image/png");
         const base64 = dataUrl.split(",")[1] ?? "";
-        const ocrRes = await fetch("/api/ai/ocr-page", {
+        const ocrRes = await fetch(apiUrl("/api/ai/ocr-page"), {
           method: "POST",
           credentials: "include",
           headers: { "content-type": "application/json" },

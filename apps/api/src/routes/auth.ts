@@ -22,7 +22,7 @@ export async function registerAuthRoutes(
 
   const cookieBase = {
     httpOnly: true,
-    sameSite: "lax" as const,
+    sameSite: (isProduction ? "none" : "lax") as "none" | "lax",
     secure: isProduction,
     path: "/",
   };
