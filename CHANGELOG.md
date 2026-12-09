@@ -5,6 +5,14 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-09
+
+### Added
+- **M4 多色劃線、整書總結與 BYOK AI**：
+  - **`@siftleaf/shared`**：新增 Token 估算與長書 Map-Reduce 分塊函式（`chunkTextByTokens`）、BYOK AI 設定與原子卡片草稿 Zod Schemas。
+  - **`@siftleaf/api`**：新增 `user_ai_configs` 與 `ai_usage_ledger` 資料表、`AiProviderPort` / `FakeAiProvider` / `QuotaGuardPort`、`AiService`、BYOK AES-256-GCM 遮罩設定（`GET/PUT /api/ai/config`、`/test`）、未設定 Key 時回傳 `422 AI_NOT_CONFIGURED`、SSE 選段即時互動（`/api/ai/assist`）、Map-Reduce 章節／全書摘要（`/api/ai/summarize`）與結構化筆記／原子卡片拆解（`/api/ai/synthesize`）。
+  - **`@siftleaf/web`**：新增 `HighlightToolbar`（自訂 5 色語意名稱與 AI 解釋觸發）與 `BookSummaryEditor`（領域與 Markdown 整書總結編輯）。
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
