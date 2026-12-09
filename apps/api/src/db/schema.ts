@@ -116,3 +116,35 @@ export const annotations = sqliteTable("annotations", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const userAiConfigs = sqliteTable("user_ai_configs", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider", {
+    enum: ["openai", "gemini", "claude", "openai_compatible"],
+  }).notNull(),
+  baseUrl: text("base_url"),
+  model: text("model").notNull(),
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  iv: text("iv").notNull(),
+  authTag: text("auth_tag").notNull(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+});
+
+export const aiUsageLedger = sqliteTable("ai_usage_ledger", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  billingSource: text("billing_source", { enum: ["byok", "platform_quota"] }).notNull(),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  feature: text("feature").notNull(),
+  promptTokens: integer("prompt_tokens").notNull(),
+  completionTokens: integer("completion_tokens").notNull(),
+  createdAt: text("created_at").notNull(),
+});
