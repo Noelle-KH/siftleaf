@@ -5,6 +5,14 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-09
+
+### Added
+- **M3 EPUB / PDF 閱讀器與極致專注介面**：
+  - **`@siftleaf/shared`**：實作 EPUB `TextQuote` 前後文消歧回退定位、書內跨章節全文搜尋、PDF 歸一化座標換算（`[0..1]`，1440px / 390px 誤差 < 1px）與 PDF 虛擬化視窗計算。
+  - **`@siftleaf/api`**：新增 `annotations` 資料表、`AnnotationService`、PNG/JPEG/WebP 圖片 Magic Bytes 驗證、PDF 區域截圖上傳（`POST /api/books/:id/annotations/crop`）、受保護圖片讀取（`GET /api/annotations/:id/image`）、劃線 CRUD 與刪書連動清除截圖。
+  - **`@siftleaf/web`**：新增 `ReaderShell`（預設極致專注模式收合左右側欄、EPUB 分頁／連續捲動切換、TOC 與全文搜尋、快捷鍵速查表）與 `useReaderShortcuts`（`[` / `]` / `F` / `S` / `?`，輸入框焦點時自動停用）。
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

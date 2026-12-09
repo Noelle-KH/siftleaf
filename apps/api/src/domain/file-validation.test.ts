@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   detectBookFormat,
+  detectImageMime,
   MAX_BOOK_FILE_SIZE_BYTES,
   parseHttpRange,
   validateUploadedBook,
@@ -48,5 +49,14 @@ describe("file-validation (Magic Bytes, size limit, HTTP Range)", () => {
     expect(parseHttpRange("bytes=100-120", 100)).toBeNull();
     expect(parseHttpRange("bytes=50-20", 100)).toBeNull();
     expect(parseHttpRange("items=0-5", 100)).toBeNull();
+  });
+
+  it("detects PNG, JPEG, and WebP magic bytes and rejects non-images", () => {
+    expect(detectImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
+      "image/png",
+    );
+    expect(detectImageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    expect(detectImageMime(Buffer.from("RIFF1234WEBP", "ascii"))).toBe("image/webp");
+    expect(detectImageMime(Buffer.from("plain text"))).toBeNull();
   });
 });

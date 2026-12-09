@@ -1,6 +1,6 @@
 {
   "name": "siftleaf",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Distraction-free EPUB / PDF reader with BYOK AI assistance and Obsidian export",
   "type": "module",

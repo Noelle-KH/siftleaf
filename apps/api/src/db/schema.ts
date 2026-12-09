@@ -92,3 +92,27 @@ export const readingSessions = sqliteTable("reading_sessions", {
   endedAt: integer("ended_at").notNull(),
   durationSeconds: integer("duration_seconds").notNull(),
 });
+
+export const annotations = sqliteTable("annotations", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  bookId: text("book_id")
+    .notNull()
+    .references(() => books.id, { onDelete: "cascade" }),
+  type: text("type", { enum: ["highlight", "pdf_crop"] }).notNull(),
+  colorKey: text("color_key", {
+    enum: ["yellow", "blue", "green", "purple", "coral"],
+  }).notNull(),
+  chapterTitle: text("chapter_title"),
+  location: text("location").notNull(),
+  textQuote: text("text_quote"),
+  textPrefix: text("text_prefix"),
+  textSuffix: text("text_suffix"),
+  cropRectJson: text("crop_rect_json"),
+  imageStorageKey: text("image_storage_key"),
+  noteMarkdown: text("note_markdown"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});

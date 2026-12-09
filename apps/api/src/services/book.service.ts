@@ -10,7 +10,7 @@ import {
   type UpdateProgressInput,
 } from "@siftleaf/shared";
 import type { AppDatabase } from "../db/client.js";
-import { books, bookTags, tags } from "../db/schema.js";
+import { annotations, books, bookTags, tags } from "../db/schema.js";
 import { SystemClock, type ClockPort, type StoragePort } from "../domain/ports.js";
 
 export interface ListBooksFilter {
@@ -245,10 +245,20 @@ export class BookService {
     const row = existing[0];
     if (!row) return false;
 
+    const cropRows = await this.db
+      .select({ imageStorageKey: annotations.imageStorageKey })
+      .from(annotations)
+      .where(and(eq(annotations.userId, userId), eq(annotations.bookId, bookId)));
+
     await this.db.delete(books).where(and(eq(books.userId, userId), eq(books.id, bookId)));
     await this.storage.delete(row.storageKey);
     if (row.coverKey) {
       await this.storage.delete(row.coverKey);
+    }
+    for (const crop of cropRows) {
+      if (crop.imageStorageKey) {
+        await this.storage.delete(crop.imageStorageKey);
+      }
     }
     return true;
   }

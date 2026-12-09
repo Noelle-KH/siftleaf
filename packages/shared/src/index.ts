@@ -58,3 +58,16 @@ export {
 } from "./schemas/books.js";
 
 export { ReadingIdleTimer, type ReadingIdleTimerOptions } from "./reading/idle-timer.js";
+
+export {
+  denormalizeCropRect,
+  findTextQuoteMatch,
+  getVirtualizedPageWindow,
+  normalizeCropRect,
+  searchBookChapters,
+  type BookChapterContent,
+  type ChapterSearchHit,
+  type Rect2D,
+  type TextMatchRange,
+  type TextQuoteSelector,
+} from "./reading/anchors.js";
