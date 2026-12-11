@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |---|---|
 | **產品名稱** | **Siftleaf** |
-| **文件版本** | v1.0（Draft — 待評審） |
+| **文件版本** | v1.3 |
 | **視覺定位** | 簡潔高效型（Clean & Efficient — 對標 Readwise Reader / Linear，低干擾中性灰、細邊框、高資訊層次） |
 | **目標平台** | Web（Desktop 優先 + Tablet / Mobile RWD） |
 | **Figma 設計檔** | [Siftleaf — Design System & UI Prototype](https://www.figma.com/design/FxKyWFC0wvzrq6JUbWaIqm) |
@@ -82,7 +82,7 @@
 | `body.ui` | `14px` | `20px` | 400 / 500 | 一般介面文字、列表項目 |
 | `body.sm` | `13px` | `18px` | 400 / 500 | 側欄筆記、次要說明、標籤 |
 | `caption` | `12px` | `16px` | 400 / 500 | 進度百分比、時間、快捷鍵 Badge |
-| `reader.body` | `16px–22px`（預設 `18px`） | `1.6–2.0`（預設 `1.8`） | 400 | EPUB 閱讀畫布正文（使用者可調） |
+| `reader.body` | `16px–22px`（預設 `18px`，透過 `--reader-font-size` 即時生效） | `1.6–2.0`（預設 `1.8`，透過 `--reader-line-height` 即時生效） | 400 | EPUB / OCR 文字閱讀畫布正文（使用者可於閱讀器「Aa」選單即時調整） |
 
 ### 2.5 間距、圓角與斷點（Spacing, Radius & RWD Breakpoints）
 
@@ -94,7 +94,7 @@
 - **RWD 斷點**：
   - **Desktop**：`≥ 1024px`（左側導覽列 `240px`；閱讀器支援左欄 `280px` + 畫布自適應 + 右欄 `360px`）
   - **Tablet**：`768px – 1023px`（左側導覽列可收合；閱讀器側欄以覆蓋抽屜展開）
-  - **Mobile**：`< 768px`（底部導覽列 `56px`；閱讀器點擊畫布中央呼出上下工具列，目錄／筆記／AI 皆以 Bottom Sheet `85vh` 呈現）
+  - **Mobile**：`< 768px`（閱讀器左右側欄改為 `fixed` 覆蓋式抽屜 `z-40` 並附半透明遮罩，點擊遮罩即收合，避免擠壓主閱讀畫布；底部抽屜／全螢幕面板以單手操作為原則）
 
 ---
 
@@ -130,12 +130,19 @@ Siftleaf
    - `Tabs` / `SegmentedControl`（用於 Inbox/Later/Archive、EPUB 分頁/捲動切換）
    - `Toggle` / `Slider`（閱讀器字級、行距、主題選擇器）
 2. **業務元件（Domain Components）**：
-   - `BookCard`（書庫列表／網格卡片：封面、書名、作者、格式 Badge、進度條、閱讀時長、狀態切換）
-   - `HighlightToolbar`（選字浮動工具列：5 色語意圓點、加註心得、AI 解釋/翻譯/提問、複製）
-   - `NoteItemCard`（側欄筆記卡：左側色條、原文引用或 PDF 截圖縮圖、個人心得、章節/頁碼跳轉、編輯/刪除）
+   - `BookCard`（書庫列表卡片：書名、作者、格式 Badge `EPUB`/`PDF`、視覺化進度條、狀態切換與防誤刪二次確認）
+   - `ReaderAppearancePopover`（閱讀器頂部工具列「Aa」彈出選單：即時切換 Light/Dark/Sepia 中文主題色票、無襯線/明體字體、字級 `16–22px`、行距 `1.6–2.0`）
+   - `HighlightToolbar`（選字浮動工具列，EPUB 與電子版 PDF 共用：5 色語意圓點、AI 解釋／翻譯／自訂提問）
+   - `NoteItemCard`（側欄筆記卡：左側色條、原文引用或 PDF 截圖縮圖、點擊跳轉原文、就地編輯心得與換色、刪除確認）
    - `PdfCropOverlay`（PDF 區域框選截圖遮罩與確認工具列）
-   - `AiAssistantPanel`（串流對話氣泡、快捷動作 Chips：章節摘要／全書摘要／整合結構化筆記、一鍵存入註解）
-   - `ObsidianExportModal`（左側模板與選項設定、右側即時 Markdown 預覽、形態 A/B 切換、下載 `.md`/`.zip`）
+   - `AiAssistantPanel`（即時串流回應區、快捷動作 Chips：本章摘要／全書摘要／生成原子卡片、一鍵存入筆記或寫入整書總結）
+   - `ObsidianExportModal`（置中大彈窗：形態 A/B 切換、分組方式／卡片切換、即時 Markdown 預覽、一鍵複製 Markdown、書名 slug 下載 `.md`/`.zip`）
+   - `ConfirmActionButton` / `ConfirmDialog`（危險操作如刪除書籍／筆記的防誤刪二次確認互動）
+3. **共通互動與視覺細節**：
+   - **彈窗與浮層關閉一致性**：所有 Modal（上傳書籍、快捷鍵速查表、Obsidian 匯出）與 Popover（「Aa」外觀選單）均須支援 `Esc` 鍵、點擊外部遮罩與明確關閉按鈕。
+   - **閱讀進度條**：閱讀器工具列下方顯示 `2px` 高度的極細進度條（`var(--accent-primary)`／`var(--border-subtle)`），即時反映當前章節或 PDF 頁碼進度。
+   - **EPUB 語意排版**：閱讀畫布針對安全語意元素（`h1`–`h3`、`p`、`blockquote`、`ul`/`ol`、`strong`/`em`）套用層級間距與引文左邊條，全數使用 CSS Variables 適配三套主題。
+   - **設定頁視覺化標籤**：主題選項以中文名稱（淺色／深色／暖紙）搭配迷你色塊預覽；強調色以中文名稱（沉穩藍／暖琥珀／鼠尾草綠／極簡中性）搭配色票圓點。
 
 ---
 
