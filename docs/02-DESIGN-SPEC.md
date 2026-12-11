@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |---|---|
 | **產品名稱** | **Siftleaf** |
-| **文件版本** | v1.3 |
+| **文件版本** | v1.4 |
 | **視覺定位** | 簡潔高效型（Clean & Efficient — 對標 Readwise Reader / Linear，低干擾中性灰、細邊框、高資訊層次） |
 | **目標平台** | Web（Desktop 優先 + Tablet / Mobile RWD） |
 | **Figma 設計檔** | [Siftleaf — Design System & UI Prototype](https://www.figma.com/design/FxKyWFC0wvzrq6JUbWaIqm) |
@@ -103,19 +103,20 @@
 ```text
 Siftleaf
 ├── /login                  # 登入頁（極簡品牌介紹 + Continue with Google）
-├── /library                # 書庫主頁（預設：Inbox / Later / Archive 分頁 + 分類/標籤篩選 + 上傳按鈕）
+├── /library                # 書庫主頁（Inbox / Later / Archive / 全部 + 標籤／格式篩選 + 排序 + 書目編輯 + 上傳按鈕）
 │   └── Modal: 上傳書籍     # 拖曳上傳 EPUB/PDF (≤100MB) + 自動解析中繼資料確認
 ├── /read/:bookId           # 沉浸式閱讀器（EPUB / PDF 共用外殼，預設極致專注模式）
-│   ├── 左側欄（收合預設）  # TOC 目錄 / 書內全文搜尋 / PDF 頁面縮圖
-│   ├── 閱讀畫布（主區）    # EPUB (分頁/捲動) 或 PDF (縮放/選字/框選區域截圖) + 選字浮動工具列
-│   ├── 右側欄（收合預設）  # Tab 1: 劃線與截圖筆記 | Tab 2: 整書總結 | Tab 3: AI 閱讀助手
-│   └── Modal: Obsidian 匯出 # 形態 A (整書知識筆記) / 形態 B (AI 拆解原子卡片) + 模板選擇 + 即時預覽 + 下載 .md/.zip
-├── /stats                  # 閱讀統計儀表板（今日/本週/本月閱讀時長、各書進度、完讀書單）
+│   ├── 左側欄（收合預設）  # TOC 目錄 / 書內全文搜尋 / PDF 頁面目錄
+│   ├── 閱讀畫布（主區）    # EPUB (語意區塊＋行內格式＋插圖) 或 PDF (虛擬化渲染/縮放/選字/框選區域截圖) + 浮動工具列／點擊高亮快速編輯
+│   ├── 右側欄（收合預設）  # 劃線與截圖筆記（就地編輯與跳轉）| AI 閱讀助手（真串流／摘要／拆解）| 整書總結
+│   └── Modal: Obsidian 匯出 # 形態 A (整書知識筆記＋模板切換) / 形態 B (AI 原子卡片逐張微調與勾選) + 即時預覽 + 複製／下載
+├── /notes                  # 全域筆記庫（跨書搜尋所有劃線與心得＋5 色語意篩選＋點擊開書跳轉）
+├── /stats                  # 閱讀統計儀表板（今日/本週/本月/累計閱讀時長、完讀書單、BYOK AI Token 用量摘要）
 └── /settings               # 系統設定
-    ├── 外觀與閱讀預設      # 主題 (Light/Dark/Sepia)、4 色 Accent 切換、預設字型
+    ├── 外觀與閱讀預設      # 主題 (淺色/深色/暖紙色票)、4 色 Accent 切換、預設字型與閱讀模式
     ├── 螢光筆語意管理      # 自訂 5 色名稱、含義與排序
-    ├── AI 設定（BYOK）     # Provider / Model / API Key（遮罩顯示）+ 測試連線
-    └── Obsidian 模板管理   # 新增/編輯/複製匯出模板、圖片相對路徑前綴設定
+    ├── AI 設定（BYOK）     # 多 Provider / Base URL / Model / API Key（遮罩顯示）+ 測試連線
+    └── Obsidian 模板管理   # 新增/編輯/複製/刪除自訂匯出模板、設為預設與圖片相對路徑前綴設定
 ```
 
 ---
@@ -141,7 +142,8 @@ Siftleaf
 3. **共通互動與視覺細節**：
    - **彈窗與浮層關閉一致性**：所有 Modal（上傳書籍、快捷鍵速查表、Obsidian 匯出）與 Popover（「Aa」外觀選單）均須支援 `Esc` 鍵、點擊外部遮罩與明確關閉按鈕。
    - **閱讀進度條**：閱讀器工具列下方顯示 `2px` 高度的極細進度條（`var(--accent-primary)`／`var(--border-subtle)`），即時反映當前章節或 PDF 頁碼進度。
-   - **EPUB 語意排版**：閱讀畫布針對安全語意元素（`h1`–`h3`、`p`、`blockquote`、`ul`/`ol`、`strong`/`em`）套用層級間距與引文左邊條，全數使用 CSS Variables 適配三套主題。
+   - **EPUB 語意排版**：閱讀畫布針對安全語意元素（`h1`–`h3`、`p`、`blockquote`、`ul`/`ol`、`strong`/`em`/`code`、書內插圖 `figure`/`img`）套用層級間距與引文左邊條，全數使用 CSS Variables 適配三套主題；點擊既有劃線 `<mark>` 彈出精簡快速編輯浮層。
+   - **極簡主題捲動軸**：全站捲動軸採 `6px` 圓角細滑塊與透明軌道，透過 `--scrollbar-thumb` / `--scrollbar-thumb-hover` 隨 Light / Dark / Sepia 三套主題自動適配。
    - **設定頁視覺化標籤**：主題選項以中文名稱（淺色／深色／暖紙）搭配迷你色塊預覽；強調色以中文名稱（沉穩藍／暖琥珀／鼠尾草綠／極簡中性）搭配色票圓點。
 
 ---
