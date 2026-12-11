@@ -1,10 +1,68 @@
 import JSZip from "jszip";
-import type { BookChapterContent } from "@siftleaf/shared";
+import type { BookChapterContent, ChapterBlock } from "@siftleaf/shared";
 
-function stripHtmlToText(html: string): string {
+function normalizeInlineText(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+function extractSemanticContent(
+  html: string,
+  chapterTitle: string,
+): { text: string; blocks: ChapterBlock[] } {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, "text/html");
-  return (doc.body?.textContent ?? "").replace(/\s+\n/g, "\n").trim();
+  const body = doc.body;
+  if (!body) return { text: "", blocks: [] };
+
+  // Strip executable / non-content tags completely
+  for (const el of Array.from(body.querySelectorAll("script, style, noscript"))) {
+    el.remove();
+  }
+
+  const blocks: ChapterBlock[] = [];
+  const blockNodes = Array.from(body.querySelectorAll("h1, h2, h3, p, blockquote, ul, ol"));
+
+  for (const node of blockNodes) {
+    // Skip paragraphs nested inside blockquote or list items (already captured by parent)
+    if (node.tagName === "P" && node.closest("blockquote, li")) continue;
+
+    const tag = node.tagName.toLowerCase();
+    if (tag === "h1" || tag === "h2" || tag === "h3") {
+      const text = normalizeInlineText(node.textContent ?? "");
+      if (!text) continue;
+      // Avoid repeating the exact chapter H1 title already rendered by ReaderShell
+      if (tag === "h1" && blocks.length === 0 && text === chapterTitle) continue;
+      const level = tag === "h1" ? 1 : tag === "h2" ? 2 : 3;
+      blocks.push({ type: "heading", level, text });
+    } else if (tag === "p") {
+      const text = normalizeInlineText(node.textContent ?? "");
+      if (text) blocks.push({ type: "paragraph", text });
+    } else if (tag === "blockquote") {
+      const text = normalizeInlineText(node.textContent ?? "");
+      if (text) blocks.push({ type: "blockquote", text });
+    } else if (tag === "ul" || tag === "ol") {
+      const items = Array.from(node.querySelectorAll(":scope > li"))
+        .map((li) => normalizeInlineText(li.textContent ?? ""))
+        .filter(Boolean);
+      if (items.length > 0) {
+        blocks.push({ type: "list", ordered: tag === "ol", items });
+      }
+    }
+  }
+
+  if (blocks.length > 0) {
+    const text = blocks
+      .map((b) => (b.type === "list" ? b.items.join("\n") : b.text))
+      .join("\n\n")
+      .trim();
+    return { text, blocks };
+  }
+
+  const fallbackText = (body.textContent ?? "").replace(/\s+\n/g, "\n").trim();
+  return {
+    text: fallbackText,
+    blocks: fallbackText ? [{ type: "paragraph", text: fallbackText }] : [],
+  };
 }
 
 export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChapterContent[]> {
@@ -42,17 +100,18 @@ export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChap
     const rawHtml = await zip.file(fullPath)?.async("string");
     if (!rawHtml) continue;
 
-    const text = stripHtmlToText(rawHtml);
-    if (!text) continue;
-
     const titleMatch = rawHtml.match(
       /<title[^>]*>([^<]+)<\/title>|<h[1-3][^>]*>([^<]+)<\/h[1-3]>/i,
     );
     const title = (titleMatch?.[1] ?? titleMatch?.[2] ?? `Chapter ${chapters.length + 1}`).trim();
+    const { text, blocks } = extractSemanticContent(rawHtml, title);
+    if (!text) continue;
+
     chapters.push({
       id: `epub-ch-${i + 1}`,
       title,
       text,
+      blocks,
     });
   }
 

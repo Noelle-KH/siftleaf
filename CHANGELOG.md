@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **M7（Phase B）核心閱讀排版與筆記閉環**：
+  - **EPUB 語意排版安全保留**（`packages/shared` `ChapterBlock`、`epubParser.ts`、`ReaderShell.tsx`）：解析並渲染 `h2`/`h3`、`p`、`blockquote`、`ul`/`ol` 結構，剝除 `<script>`／`<style>` 並維持 `<mark>` 螢光筆高亮。
+  - **原版 PDF 選字劃線、符合寬度與頁碼跳轉**（`PdfReaderCanvas.tsx`）：電子版 PDF 透明文字層反白選字支援彈出浮動 `HighlightToolbar`，並新增「頁碼直接輸入跳轉」與「符合寬度（Fit Width）」縮放控制。
+  - **筆記就地編輯與跳轉原文**（`NoteItemCard.tsx`、`App.tsx`）：側欄筆記卡片支援就地編輯心得、更換 5 色語意標籤（`PATCH /api/annotations/:id`）與點擊跳轉對應章節／PDF 頁碼（記錄真實 `chapter:<id>`／`page:<N>` 位置）。
+  - **Mobile RWD 覆蓋式抽屜側欄與極簡主題捲動軸**（`ReaderShell.tsx`、`tokens.css`）：`< 768px` 側欄改以閱讀區內覆蓋式抽屜＋半透明遮罩呈現；全站套用隨 Light / Dark / Sepia 自適應的 `6px` 細圓角極簡捲動軸。
 - **M6（Phase A）整體使用感與互動打磨**：
   - 閱讀器工具列新增「**Aa 外觀設定**」即時浮層，支援當下切換主題（淺色／深色／暖紙）、字體（無襯線／明體）、字級（`16–22px`）與行距（`1.6–2.0`），並與 `AppearanceProvider` CSS Variables 及後端偏好設定即時同步。
   - 閱讀器工具列下方新增 `2px` 閱讀進度條；上傳彈窗、快捷鍵速查表、外觀浮層與 Obsidian 匯出彈窗全面支援 `Esc` 鍵與點擊遮罩關閉。

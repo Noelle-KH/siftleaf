@@ -46,4 +46,45 @@ describe("parseEpubToChapters", () => {
 
     expect(await parseEpubToChapters(buf)).toEqual([]);
   });
+
+  it("extracts structured semantic blocks (headings, paragraphs, blockquotes, lists) and strips scripts", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?><package><manifest>
+        <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+      </manifest><spine>
+        <itemref idref="ch1"/>
+      </spine></package>`,
+    );
+    zip.file(
+      "OEBPS/ch1.xhtml",
+      `<html><head><title>Structured Chapter</title></head><body>
+        <h1>Structured Chapter</h1>
+        <script>window.__xss = true;</script>
+        <h2>Key Idea</h2>
+        <p>First paragraph with <strong>emphasis</strong>.</p>
+        <blockquote>Deep focus creates compounding value.</blockquote>
+        <ul><li>Point A</li><li>Point B</li></ul>
+      </body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters).toHaveLength(1);
+    const ch = chapters[0]!;
+    expect(ch.text).not.toContain("__xss");
+    expect(ch.blocks).toEqual([
+      { type: "heading", level: 2, text: "Key Idea" },
+      { type: "paragraph", text: "First paragraph with emphasis." },
+      { type: "blockquote", text: "Deep focus creates compounding value." },
+      { type: "list", ordered: false, items: ["Point A", "Point B"] },
+    ]);
+  });
 });

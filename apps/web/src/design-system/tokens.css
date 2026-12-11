@@ -53,6 +53,10 @@
   --radius-md: 10px;
   --radius-lg: 14px;
 
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(107, 114, 128, 0.28);
+  --scrollbar-thumb-hover: rgba(107, 114, 128, 0.5);
+
   /* Theme & Accent Preview Swatches (for UI selectors) */
   --swatch-theme-light: #ffffff;
   --swatch-theme-dark: #181a1e;
@@ -89,6 +93,9 @@
   --hl-green-bg: rgba(34, 197, 94, 0.28);
   --hl-purple-bg: rgba(168, 85, 247, 0.28);
   --hl-coral-bg: rgba(244, 63, 94, 0.28);
+
+  --scrollbar-thumb: rgba(156, 163, 175, 0.24);
+  --scrollbar-thumb-hover: rgba(156, 163, 175, 0.45);
 }
 
 [data-theme="sepia"] {
@@ -103,6 +110,9 @@
   --text-primary: #2c261e;
   --text-secondary: #5c5142;
   --text-muted: #8c7e6b;
+
+  --scrollbar-thumb: rgba(140, 126, 107, 0.3);
+  --scrollbar-thumb-hover: rgba(140, 126, 107, 0.52);
 }
 
 /* Accent Color Modes */
@@ -158,4 +168,32 @@ body {
   margin: 0;
   padding: 0;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Minimal, theme-aware scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
 }

@@ -69,6 +69,7 @@ export {
   normalizeCropRect,
   searchBookChapters,
   type BookChapterContent,
+  type ChapterBlock,
   type ChapterSearchHit,
   type Rect2D,
   type TextMatchRange,

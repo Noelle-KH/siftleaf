@@ -207,4 +207,67 @@ describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("supports page jump input, Fit Width scaling, and text-layer selection callback", async () => {
+    mockPageItems.mockReturnValue([
+      { str: "Selectable PDF insight", transform: [12, 0, 0, 12, 40, 700] },
+    ]);
+    const fetchMock = vi.fn<(input?: unknown) => Promise<unknown>>(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onPageChange = vi.fn();
+    const onTextSelection = vi.fn();
+
+    render(
+      <PdfReaderCanvas
+        fileUrl="/api/books/book-5/file"
+        readingMode="paginated"
+        cropMode={false}
+        initialPage={1}
+        onPageChange={onPageChange}
+        onTextSelection={onTextSelection}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pdf-text-layer-1")).toBeInTheDocument();
+    });
+
+    // Direct page jump via input
+    const jumpInput = screen.getByLabelText("跳轉頁碼");
+    fireEvent.change(jumpInput, { target: { value: "3" } });
+    fireEvent.submit(jumpInput.closest("form")!);
+    expect(screen.getByTestId("pdf-page-indicator")).toHaveTextContent("3 / 3");
+    expect(onPageChange).toHaveBeenCalledWith(3, 3);
+
+    // Fit Width button exists and updates scale
+    const canvasWrapper = screen.getByTestId("pdf-reader-canvas");
+    vi.spyOn(canvasWrapper, "clientWidth", "get").mockReturnValue(750);
+    fireEvent.click(screen.getByRole("button", { name: "符合寬度" }));
+    expect(screen.getByText("120%")).toBeInTheDocument();
+
+    // Selecting text on PDF text layer fires onTextSelection
+    await waitFor(() => {
+      expect(screen.getByTestId("pdf-text-layer-3")).toBeInTheDocument();
+    });
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      toString: () => "Selectable PDF insight",
+      rangeCount: 0,
+      removeAllRanges: vi.fn(),
+    } as unknown as Selection);
+    fireEvent.mouseUp(screen.getByTestId("pdf-text-layer-3"));
+    expect(onTextSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageNumber: 3,
+        text: "Selectable PDF insight",
+      }),
+    );
+
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 });

@@ -16,6 +16,7 @@ import {
 import { SiftleafLogo } from "./design-system/SiftleafLogo";
 import { AppearanceProvider, useAppearance } from "./design-system/theme";
 import { BookSummaryEditor } from "./features/annotations/BookSummaryEditor";
+import { NoteItemCard, type NoteAnnotationItem } from "./features/annotations/NoteItemCard";
 import { LoginView } from "./features/auth/LoginView";
 import {
   ObsidianExportModal,
@@ -31,18 +32,7 @@ import { StatsDashboard } from "./features/stats/StatsDashboard";
 import { API_BASE_URL, apiUrl } from "./lib/api";
 
 type ActiveTab = "library" | "reader" | "stats" | "settings";
-
-interface AnnotationDto {
-  id: string;
-  bookId: string;
-  type: "highlight" | "pdf_crop";
-  colorKey: HighlightColorKey;
-  chapterTitle: string | null;
-  location: string;
-  textQuote: string | null;
-  noteMarkdown: string | null;
-  imageStorageKey: string | null;
-}
+type AnnotationDto = NoteAnnotationItem;
 
 const DEMO_CHAPTERS: BookChapterContent[] = [
   {
@@ -102,8 +92,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [pdfTextViewActive, setPdfTextViewActive] = useState(false);
   const [pdfConvertingText, setPdfConvertingText] = useState(false);
   const [pdfJumpPage, setPdfJumpPage] = useState<number | undefined>(undefined);
+  const [chapterJump, setChapterJump] = useState<{ id: string; seq: number } | null>(null);
   const [annotations, setAnnotations] = useState<AnnotationDto[]>([]);
-  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
   const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
   const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -547,6 +537,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     colorKey: HighlightColorKey;
     textQuote: string;
     chapterTitle: string;
+    location: string;
   }) => {
     if (!selectedBookId) {
       setAnnotations((prev) => [
@@ -557,7 +548,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           type: "highlight",
           colorKey: payload.colorKey,
           chapterTitle: payload.chapterTitle,
-          location: "demo:selection",
+          location: payload.location,
           textQuote: payload.textQuote,
           noteMarkdown: null,
           imageStorageKey: null,
@@ -573,7 +564,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       body: JSON.stringify({
         colorKey: payload.colorKey,
         chapterTitle: payload.chapterTitle,
-        location: "cfi:/6/2",
+        location: payload.location,
         textQuote: payload.textQuote,
         noteMarkdown: null,
       }),
@@ -582,6 +573,44 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       const created = (await res.json()) as AnnotationDto;
       setAnnotations((prev) => [...prev, created]);
       setStatusMessage("已新增劃線筆記");
+    }
+  };
+
+  const handleUpdateAnnotation = async (
+    annotationId: string,
+    patch: { colorKey: HighlightColorKey; noteMarkdown: string | null },
+  ) => {
+    if (annotationId.startsWith("demo-")) {
+      setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? { ...a, ...patch } : a)));
+      setStatusMessage("已更新筆記");
+      return;
+    }
+    const res = await fetch(apiUrl(`/api/annotations/${annotationId}`), {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const updated = (await res.json()) as AnnotationDto;
+      setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? updated : a)));
+      setStatusMessage("已更新筆記");
+    }
+  };
+
+  const handleJumpToAnnotation = (location: string) => {
+    const chMatch = location.match(/^chapter:(.+)$/);
+    if (chMatch?.[1]) {
+      setChapterJump((prev) => ({ id: chMatch[1]!, seq: (prev?.seq ?? 0) + 1 }));
+      return;
+    }
+    const pageNum = parsePdfPageFromLocation(location);
+    if (activeBook?.format === "pdf") {
+      if (pdfTextViewActive) {
+        setChapterJump((prev) => ({ id: `pdf-text-${pageNum}`, seq: (prev?.seq ?? 0) + 1 }));
+      } else {
+        setPdfJumpPage(pageNum);
+      }
     }
   };
 
@@ -875,11 +904,12 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
               void handleProgressChange(Math.round((pageNum / total) * 100), `page:${pageNum}`);
             }
           }}
+          jumpToChapter={chapterJump}
           onCreateHighlight={handleCreateHighlight}
           onAskAi={handleAskAi}
           renderCustomCanvas={
             activeBook?.format === "pdf" && !pdfTextViewActive
-              ? ({ readingMode, cropMode, onExitCropMode }) => {
+              ? ({ readingMode, cropMode, onExitCropMode, onTextSelection }) => {
                   const initialPage = parsePdfPageFromLocation(activeBook.lastLocation);
                   return (
                     <PdfReaderCanvas
@@ -899,6 +929,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                         await handleCapturePdfCrop(payload);
                         onExitCropMode();
                       }}
+                      onTextSelection={onTextSelection}
                     />
                   );
                 }
@@ -968,94 +999,15 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                   </p>
                 ) : (
                   filteredAnnotations.map((ann) => (
-                    <div
+                    <NoteItemCard
                       key={ann.id}
-                      data-testid={`note-card-${ann.id}`}
-                      className="p-2.5 border text-xs space-y-1.5"
-                      style={{
-                        backgroundColor: "var(--bg-elevated)",
-                        borderColor: "var(--border-subtle)",
-                        borderLeftWidth: "3px",
-                        borderLeftColor: `var(--hl-${ann.colorKey}-edge)`,
-                        borderRadius: "var(--radius-sm)",
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="flex-1">{ann.textQuote ?? `[PDF 截圖 · ${ann.location}]`}</p>
-                        {confirmDeleteNoteId === ann.id ? (
-                          <div className="inline-flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              aria-label={`確認刪除筆記 ${ann.id}`}
-                              onClick={() => {
-                                setConfirmDeleteNoteId(null);
-                                void handleDeleteAnnotation(ann.id);
-                              }}
-                              className="px-1.5 py-0.5 text-xs font-medium cursor-pointer"
-                              style={{
-                                borderRadius: "var(--radius-sm)",
-                                backgroundColor: "var(--status-danger)",
-                                color: "var(--accent-contrast)",
-                              }}
-                            >
-                              確認
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteNoteId(null)}
-                              className="px-1.5 py-0.5 text-xs border cursor-pointer"
-                              style={{
-                                borderRadius: "var(--radius-sm)",
-                                borderColor: "var(--border-subtle)",
-                                color: "var(--text-secondary)",
-                              }}
-                            >
-                              取消
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label={`刪除筆記 ${ann.id}`}
-                            onClick={() => setConfirmDeleteNoteId(ann.id)}
-                            className="px-1.5 py-0.5 text-xs border shrink-0 cursor-pointer"
-                            style={{
-                              borderRadius: "var(--radius-sm)",
-                              borderColor: "var(--border-subtle)",
-                              color: "var(--status-danger)",
-                            }}
-                          >
-                            刪除
-                          </button>
-                        )}
-                      </div>
-                      {ann.type === "pdf_crop" && ann.imageStorageKey && (
-                        <div className="space-y-1.5">
-                          <img
-                            src={apiUrl(`/api/annotations/${ann.id}/image`)}
-                            alt="PDF 區域截圖"
-                            className="max-w-full rounded border"
-                            style={{ borderColor: "var(--border-subtle)" }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleOcrAnnotation(ann.id)}
-                            className="px-2 py-1 text-xs border cursor-pointer"
-                            style={{
-                              borderRadius: "var(--radius-sm)",
-                              borderColor: "var(--accent-primary)",
-                              color: "var(--accent-primary)",
-                              backgroundColor: "var(--accent-subtle)",
-                            }}
-                          >
-                            辨識圖片文字 (OCR)
-                          </button>
-                        </div>
-                      )}
-                      {ann.noteMarkdown && (
-                        <p style={{ color: "var(--text-secondary)" }}>{ann.noteMarkdown}</p>
-                      )}
-                    </div>
+                      annotation={ann}
+                      palette={preferences.highlightPalette}
+                      onUpdate={(id, patch) => void handleUpdateAnnotation(id, patch)}
+                      onDelete={(id) => void handleDeleteAnnotation(id)}
+                      onJumpToLocation={handleJumpToAnnotation}
+                      onOcrAnnotation={(id) => void handleOcrAnnotation(id)}
+                    />
                   ))
                 )}
               </div>
