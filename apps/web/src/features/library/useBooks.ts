@@ -104,11 +104,34 @@ export function useBooks(onStatusMessage: (msg: string) => void) {
     [onStatusMessage],
   );
 
+  const updateBook = useCallback(
+    async (
+      bookId: string,
+      patch: { title?: string; author?: string; area?: string; tags?: string[] },
+    ) => {
+      const res = await fetch(apiUrl(`/api/books/${bookId}`), {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as Book;
+        setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        onStatusMessage(`已更新「${updated.title}」的資訊`);
+      } else {
+        onStatusMessage(`更新書籍資訊失敗 (${res.status})`);
+      }
+    },
+    [onStatusMessage],
+  );
+
   return {
     books,
     setBooks,
     uploadBook,
     changeBookStatus,
+    updateBook,
     deleteBook,
     updateProgress,
     saveSummary,

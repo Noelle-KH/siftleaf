@@ -4,6 +4,7 @@ import {
   ReadingIdleTimer,
   slugifyFilename,
   type AiProviderType,
+  type AiUsageStats,
   type Book,
   type BookChapterContent,
   type HighlightColorKey,
@@ -30,6 +31,12 @@ import { parseEpubToChapters } from "./features/reader/epubParser";
 import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/PdfReaderCanvas";
 import { ReaderShell } from "./features/reader/ReaderShell";
 import { ByokSettingsCard } from "./features/settings/ByokSettingsCard";
+import {
+  ExportTemplatesPanel,
+  type CreateExportTemplateInput,
+  type ExportTemplateItem,
+  type UpdateExportTemplateInput,
+} from "./features/settings/ExportTemplatesPanel";
 import { PreferencesPanel } from "./features/settings/PreferencesPanel";
 import { StatsDashboard } from "./features/stats/StatsDashboard";
 import { API_BASE_URL, apiUrl } from "./lib/api";
@@ -92,6 +99,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [chapterJump, setChapterJump] = useState<{ id: string; seq: number } | null>(null);
   const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
   const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
+  const [aiUsage, setAiUsage] = useState<AiUsageStats | null>(null);
+  const [exportTemplates, setExportTemplates] = useState<ExportTemplateItem[]>([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -100,8 +109,16 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const sessionStartRef = useRef<number>(Date.now());
   const idleTimerRef = useRef<ReadingIdleTimer | null>(null);
 
-  const { books, setBooks, uploadBook, changeBookStatus, deleteBook, updateProgress, saveSummary } =
-    useBooks(setStatusMessage);
+  const {
+    books,
+    setBooks,
+    uploadBook,
+    changeBookStatus,
+    updateBook,
+    deleteBook,
+    updateProgress,
+    saveSummary,
+  } = useBooks(setStatusMessage);
 
   const {
     annotations,
@@ -160,11 +177,13 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   }, [statusMessage]);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [prefsRes, booksRes, statsRes, aiRes] = await Promise.all([
+    const [prefsRes, booksRes, statsRes, aiUsageRes, aiRes, templatesRes] = await Promise.all([
       fetch(apiUrl("/api/preferences"), { credentials: "include" }),
       fetch(apiUrl("/api/books"), { credentials: "include" }),
       fetch(apiUrl("/api/stats"), { credentials: "include" }),
+      fetch(apiUrl("/api/stats/ai-usage"), { credentials: "include" }),
       fetch(apiUrl("/api/ai/config"), { credentials: "include" }),
+      fetch(apiUrl("/api/export-templates"), { credentials: "include" }),
     ]);
 
     if (prefsRes.ok) {
@@ -190,6 +209,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     if (statsRes.ok) {
       setStats((await statsRes.json()) as ReadingStats);
     }
+    if (aiUsageRes.ok) {
+      setAiUsage((await aiUsageRes.json()) as AiUsageStats);
+    }
     if (aiRes.ok) {
       const cfg = (await aiRes.json()) as {
         provider?: AiProviderType;
@@ -198,6 +220,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         model?: string;
       };
       applyLoadedAiConfig(cfg);
+    }
+    if (templatesRes.ok) {
+      setExportTemplates((await templatesRes.json()) as ExportTemplateItem[]);
     }
   }, [
     applyLoadedAiConfig,
@@ -467,8 +492,57 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
     navigate({ tab, bookId: tab === "reader" ? selectedBookId : null });
     if (tab === "stats" && !skipInitialFetch) {
-      const res = await fetch(apiUrl("/api/stats"), { credentials: "include" });
-      if (res.ok) setStats((await res.json()) as ReadingStats);
+      const [statsRes, usageRes] = await Promise.all([
+        fetch(apiUrl("/api/stats"), { credentials: "include" }),
+        fetch(apiUrl("/api/stats/ai-usage"), { credentials: "include" }),
+      ]);
+      if (statsRes.ok) setStats((await statsRes.json()) as ReadingStats);
+      if (usageRes.ok) setAiUsage((await usageRes.json()) as AiUsageStats);
+    }
+  };
+
+  const handleCreateTemplate = async (input: CreateExportTemplateInput) => {
+    const res = await fetch(apiUrl("/api/export-templates"), {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    if (res.ok) {
+      const created = (await res.json()) as ExportTemplateItem;
+      setExportTemplates((prev) => [...prev, created]);
+      setStatusMessage(`已新增匯出範本：${created.name}`);
+    } else {
+      setStatusMessage(`新增匯出範本失敗 (${res.status})`);
+    }
+  };
+
+  const handleUpdateTemplate = async (id: string, patch: UpdateExportTemplateInput) => {
+    const res = await fetch(apiUrl(`/api/export-templates/${id}`), {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const updated = (await res.json()) as ExportTemplateItem;
+      setExportTemplates((prev) => prev.map((t) => (t.id === id ? updated : t)));
+      setStatusMessage(`已更新匯出範本：${updated.name}`);
+    } else {
+      setStatusMessage(`更新匯出範本失敗 (${res.status})`);
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string) => {
+    const res = await fetch(apiUrl(`/api/export-templates/${id}`), {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (res.ok) {
+      setExportTemplates((prev) => prev.filter((t) => t.id !== id));
+      setStatusMessage("已刪除匯出範本");
+    } else {
+      setStatusMessage(`刪除匯出範本失敗 (${res.status})`);
     }
   };
 
@@ -662,6 +736,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             books={books}
             onOpenBook={(bookId) => void handleOpenBook(bookId)}
             onChangeStatus={(bookId, status) => void changeBookStatus(bookId, status)}
+            onEditBook={(bookId, patch) => void updateBook(bookId, patch)}
             onDeleteBook={(bookId) => void handleDeleteBook(bookId)}
             onUploadClick={() => setShowUploadModal(true)}
           />
@@ -1013,6 +1088,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             imageRelativePath: null,
           }))}
           atomicCards={atomicCards}
+          templates={exportTemplates}
           onExport={handleExport}
           onClose={() => setShowExportModal(false)}
         />
@@ -1020,7 +1096,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
       {activeTab === "stats" && (
         <main className="max-w-4xl w-full mx-auto p-6">
-          <StatsDashboard stats={stats} />
+          <StatsDashboard stats={stats} aiUsage={aiUsage} />
         </main>
       )}
 
@@ -1035,6 +1111,13 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             maskedApiKey={aiMaskedKey}
             onSave={saveAiKey}
             onTestConnection={testAiConnection}
+          />
+
+          <ExportTemplatesPanel
+            templates={exportTemplates}
+            onCreate={handleCreateTemplate}
+            onUpdate={handleUpdateTemplate}
+            onDelete={handleDeleteTemplate}
           />
         </main>
       )}

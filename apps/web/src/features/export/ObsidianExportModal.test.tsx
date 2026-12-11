@@ -108,4 +108,94 @@ describe("ObsidianExportModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "關閉匯出視窗" }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("supports custom template selection in Mode A and inline editing + include/exclude in Mode B", () => {
+    const onExport = vi.fn();
+
+    render(
+      <ObsidianExportModal
+        bookTitle="Quantitative Trading"
+        author="Ernest Chan"
+        area="Finance & Trading"
+        tags={["quant"]}
+        progressPercent={90}
+        summaryMarkdown="Focus on risk-adjusted returns."
+        palette={DEFAULT_HIGHLIGHT_PALETTE}
+        annotations={[]}
+        templates={[
+          {
+            id: "tpl-custom",
+            name: "精簡書摘範本",
+            mode: "book_note",
+            templateBody: "# CUSTOM: {{title}}\n\n{{summary}}",
+            groupBy: "chapter",
+            imagePathPrefix: "assets/{{book_slug}}/",
+            isDefault: false,
+          },
+        ]}
+        atomicCards={[
+          {
+            title: "Half-Kelly Sizing",
+            tags: ["risk"],
+            coreInsight: "Balances growth and drawdown.",
+            relatedLinks: ["[[Finance & Trading]]"],
+            source: "Quantitative Trading",
+          },
+          {
+            title: "Mean Reversion",
+            tags: ["stat-arb"],
+            coreInsight: "Prices revert around equilibrium.",
+            relatedLinks: [],
+            source: "Quantitative Trading",
+          },
+        ]}
+        onExport={onExport}
+      />,
+    );
+
+    // Select custom template in Mode A
+    fireEvent.change(screen.getByLabelText("匯出範本"), {
+      target: { value: "tpl-custom" },
+    });
+    const preview = screen.getByTestId("obsidian-live-preview");
+    expect(preview.textContent).toContain("# CUSTOM: Quantitative Trading");
+
+    fireEvent.click(screen.getByRole("button", { name: "匯出下載" }));
+    expect(onExport).toHaveBeenCalledWith({
+      mode: "book_note",
+      groupBy: "chapter",
+      templateId: "tpl-custom",
+    });
+
+    // Switch to Mode B, edit first card, and exclude second card
+    fireEvent.click(screen.getByRole("tab", { name: /形態 B/i }));
+    fireEvent.change(screen.getByLabelText("卡片標題"), {
+      target: { value: "Quarter-Kelly Sizing" },
+    });
+    fireEvent.change(screen.getByLabelText("卡片標籤"), {
+      target: { value: "risk, sizing" },
+    });
+    fireEvent.change(screen.getByLabelText("核心觀點"), {
+      target: { value: "Even lower variance with strong compounding." },
+    });
+    expect(preview.textContent).toContain("# Quarter-Kelly Sizing");
+    expect(preview.textContent).toContain("Even lower variance with strong compounding.");
+
+    // Uncheck the second card
+    fireEvent.click(screen.getByLabelText("包含卡片 Mean Reversion"));
+
+    fireEvent.click(screen.getByRole("button", { name: "匯出下載" }));
+    expect(onExport).toHaveBeenLastCalledWith({
+      mode: "atomic_card",
+      cards: [
+        {
+          title: "Quarter-Kelly Sizing",
+          tags: ["risk", "sizing"],
+          coreInsight: "Even lower variance with strong compounding.",
+          relatedLinks: ["[[Finance & Trading]]"],
+          source: "Quantitative Trading",
+        },
+      ],
+    });
+  });
 });

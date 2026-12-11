@@ -34,4 +34,8 @@ export async function registerStatsRoutes(
   app.get("/api/stats", { preHandler: requireAuth }, async (request) => {
     return statsService.getStats(request.currentUser!.id);
   });
+
+  app.get("/api/stats/ai-usage", { preHandler: requireAuth }, async (request) => {
+    return statsService.getAiUsageStats(request.currentUser!.id);
+  });
 }

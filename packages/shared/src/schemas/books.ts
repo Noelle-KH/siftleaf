@@ -68,3 +68,14 @@ export const ReadingStatsSchema = z.object({
   totalBooksCount: z.number().int().nonnegative(),
 });
 export type ReadingStats = z.infer<typeof ReadingStatsSchema>;
+
+export const AiUsageStatsSchema = z.object({
+  todayPromptTokens: z.number().int().nonnegative(),
+  todayCompletionTokens: z.number().int().nonnegative(),
+  monthPromptTokens: z.number().int().nonnegative(),
+  monthCompletionTokens: z.number().int().nonnegative(),
+  totalPromptTokens: z.number().int().nonnegative(),
+  totalCompletionTokens: z.number().int().nonnegative(),
+  totalRequests: z.number().int().nonnegative(),
+});
+export type AiUsageStats = z.infer<typeof AiUsageStatsSchema>;

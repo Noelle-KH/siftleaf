@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import {
   RecordReadingSessionInputSchema,
+  type AiUsageStats,
   type ReadingStats,
   type RecordReadingSessionInput,
 } from "@siftleaf/shared";
 import type { AppDatabase } from "../db/client.js";
-import { books, readingSessions } from "../db/schema.js";
+import { aiUsageLedger, books, readingSessions } from "../db/schema.js";
 import { SystemClock, type ClockPort } from "../domain/ports.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -87,6 +88,58 @@ export class StatsService {
       totalSeconds,
       completedBooksCount,
       totalBooksCount: userBooks.length,
+    };
+  }
+
+  async getAiUsageStats(userId: string): Promise<AiUsageStats> {
+    const nowMs = this.clock.now();
+    const startOfTodayUtc = Date.UTC(
+      new Date(nowMs).getUTCFullYear(),
+      new Date(nowMs).getUTCMonth(),
+      new Date(nowMs).getUTCDate(),
+    );
+    const monthCutoff = nowMs - 30 * DAY_MS;
+
+    const rows = await this.db
+      .select({
+        promptTokens: aiUsageLedger.promptTokens,
+        completionTokens: aiUsageLedger.completionTokens,
+        createdAt: aiUsageLedger.createdAt,
+      })
+      .from(aiUsageLedger)
+      .where(eq(aiUsageLedger.userId, userId));
+
+    let todayPromptTokens = 0;
+    let todayCompletionTokens = 0;
+    let monthPromptTokens = 0;
+    let monthCompletionTokens = 0;
+    let totalPromptTokens = 0;
+    let totalCompletionTokens = 0;
+
+    for (const row of rows) {
+      totalPromptTokens += row.promptTokens;
+      totalCompletionTokens += row.completionTokens;
+      const ts = Date.parse(row.createdAt);
+      if (Number.isFinite(ts)) {
+        if (ts >= startOfTodayUtc) {
+          todayPromptTokens += row.promptTokens;
+          todayCompletionTokens += row.completionTokens;
+        }
+        if (ts >= monthCutoff) {
+          monthPromptTokens += row.promptTokens;
+          monthCompletionTokens += row.completionTokens;
+        }
+      }
+    }
+
+    return {
+      todayPromptTokens,
+      todayCompletionTokens,
+      monthPromptTokens,
+      monthCompletionTokens,
+      totalPromptTokens,
+      totalCompletionTokens,
+      totalRequests: rows.length,
     };
   }
 }
