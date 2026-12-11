@@ -72,4 +72,40 @@ describe("ObsidianExportModal", () => {
       ],
     });
   });
+
+  it("copies preview Markdown to clipboard and closes on Escape or close button", async () => {
+    const onExport = vi.fn();
+    const onClose = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(
+      <ObsidianExportModal
+        bookTitle="Quantitative Trading"
+        author="Ernest Chan"
+        area="Finance & Trading"
+        tags={[]}
+        progressPercent={50}
+        summaryMarkdown="Summary"
+        palette={DEFAULT_HIGHLIGHT_PALETTE}
+        annotations={[]}
+        atomicCards={[]}
+        onExport={onExport}
+        onClose={onClose}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "複製 Markdown" }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0]?.[0]).toContain("Quantitative Trading");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "關閉匯出視窗" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

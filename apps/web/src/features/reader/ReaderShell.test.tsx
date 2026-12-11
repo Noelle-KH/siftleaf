@@ -156,4 +156,53 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
 
     vi.useRealTimers();
   });
+
+  it("provides Aa appearance popover, reading progress bar, and Escape close for dialogs", () => {
+    const onUpdateAppearance = vi.fn();
+    render(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        chapters={SAMPLE_CHAPTERS}
+        progressPercent={50}
+        appearance={{
+          theme: "light",
+          fontFamily: "sans",
+          fontSize: 18,
+          lineHeight: 1.8,
+        }}
+        onUpdateAppearance={onUpdateAppearance}
+      />,
+    );
+
+    // Progress bar reflects reading progress
+    const progressBar = screen.getByTestId("reader-progress-bar");
+    expect(progressBar).toHaveAttribute("aria-valuenow", "50");
+
+    // Open Aa appearance popover and adjust theme, font, fontSize, lineHeight
+    fireEvent.click(screen.getByRole("button", { name: "外觀設定" }));
+    expect(screen.getByRole("dialog", { name: "閱讀外觀設定" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /暖紙/ }));
+    expect(onUpdateAppearance).toHaveBeenCalledWith({ theme: "sepia" });
+
+    fireEvent.click(screen.getByRole("button", { name: "明體" }));
+    expect(onUpdateAppearance).toHaveBeenCalledWith({ fontFamily: "serif" });
+
+    fireEvent.click(screen.getByRole("button", { name: "放大字級" }));
+    expect(onUpdateAppearance).toHaveBeenCalledWith({ fontSize: 19 });
+
+    fireEvent.click(screen.getByRole("button", { name: "增加行距" }));
+    expect(onUpdateAppearance).toHaveBeenCalledWith({ lineHeight: 1.9 });
+
+    // Escape closes Aa popover
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "閱讀外觀設定" })).not.toBeInTheDocument();
+
+    // Escape closes shortcut cheatsheet
+    fireEvent.keyDown(window, { key: "?" });
+    expect(screen.getByRole("dialog", { name: /快捷鍵速查表/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /快捷鍵速查表/i })).not.toBeInTheDocument();
+  });
 });

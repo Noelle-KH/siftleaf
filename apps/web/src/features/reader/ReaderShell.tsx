@@ -2,14 +2,31 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   DEFAULT_HIGHLIGHT_PALETTE,
   searchBookChapters,
+  THEME_MODES,
   type BookChapterContent,
   type BookFormat,
+  type FontFamily,
   type HighlightColorDefinition,
   type HighlightColorKey,
   type ReadingMode,
+  type ThemeMode,
+  type UpdatePreferencesInput,
 } from "@siftleaf/shared";
 import { HighlightToolbar } from "../annotations/HighlightToolbar";
 import { useReaderShortcuts } from "./useReaderShortcuts";
+
+const APPEARANCE_THEME_LABELS: Record<ThemeMode, string> = {
+  light: "淺色",
+  dark: "深色",
+  sepia: "暖紙",
+};
+
+export interface ReaderAppearanceState {
+  theme: ThemeMode;
+  fontFamily: FontFamily;
+  fontSize: number;
+  lineHeight: number;
+}
 
 export interface ReaderHighlightMark {
   id: string;
@@ -22,6 +39,9 @@ export interface ReaderShellProps {
   format: BookFormat;
   defaultReadingMode?: ReadingMode;
   initialLocation?: string | null;
+  progressPercent?: number;
+  appearance?: ReaderAppearanceState;
+  onUpdateAppearance?: (patch: UpdatePreferencesInput) => void;
   chapters: readonly BookChapterContent[];
   palette?: readonly HighlightColorDefinition[];
   highlights?: readonly ReaderHighlightMark[];
@@ -96,6 +116,9 @@ export function ReaderShell({
   format,
   defaultReadingMode = "paginated",
   initialLocation = null,
+  progressPercent,
+  appearance,
+  onUpdateAppearance,
   chapters,
   palette = DEFAULT_HIGHLIGHT_PALETTE,
   highlights = [],
@@ -114,6 +137,7 @@ export function ReaderShell({
   const [rightOpen, setRightOpen] = useState(false);
   const [cropMode, setCropMode] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [readingMode, setReadingMode] = useState<ReadingMode>(defaultReadingMode);
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
@@ -218,6 +242,35 @@ export function ReaderShell({
   );
 
   useReaderShortcuts(shortcutHandlers);
+
+  // Close overlays / exit crop mode on Escape
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (cheatsheetOpen) {
+        event.preventDefault();
+        setCheatsheetOpen(false);
+      } else if (appearanceOpen) {
+        event.preventDefault();
+        setAppearanceOpen(false);
+      } else if (floatingSelection) {
+        event.preventDefault();
+        setFloatingSelection(null);
+      } else if (cropMode) {
+        event.preventDefault();
+        setCropMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [cheatsheetOpen, appearanceOpen, floatingSelection, cropMode]);
+
+  const computedProgress =
+    typeof progressPercent === "number"
+      ? Math.max(0, Math.min(100, Math.round(progressPercent)))
+      : chapters.length > 0
+        ? Math.min(100, Math.round(((activeChapterIdx + 1) / chapters.length) * 100))
+        : 0;
 
   const searchHits = useMemo(
     () => searchBookChapters(chapters, searchQuery),
@@ -376,7 +429,24 @@ export function ReaderShell({
           <span className="font-medium truncate max-w-xs">{title}</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 relative">
+          {appearance && onUpdateAppearance && (
+            <button
+              type="button"
+              aria-label="外觀設定"
+              aria-expanded={appearanceOpen}
+              onClick={() => setAppearanceOpen((v) => !v)}
+              className="px-2.5 py-1 text-xs font-medium border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor: appearanceOpen ? "var(--accent-primary)" : "var(--border-subtle)",
+                backgroundColor: appearanceOpen ? "var(--accent-subtle)" : "transparent",
+                color: appearanceOpen ? "var(--accent-primary)" : "var(--text-primary)",
+              }}
+            >
+              Aa
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setReadingMode((m) => (m === "paginated" ? "scrolled" : "paginated"))}
@@ -432,6 +502,204 @@ export function ReaderShell({
           </button>
         </div>
       </header>
+
+      {/* Subtle 2px Reading Progress Bar */}
+      <div
+        role="progressbar"
+        data-testid="reader-progress-bar"
+        aria-label="閱讀進度"
+        aria-valuenow={computedProgress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="shrink-0 h-0.5 w-full"
+        style={{ backgroundColor: "var(--border-subtle)" }}
+      >
+        <div
+          className="h-full transition-all"
+          style={{
+            width: `${computedProgress}%`,
+            backgroundColor: "var(--accent-primary)",
+          }}
+        />
+      </div>
+
+      {/* Aa Instant Appearance Popover */}
+      {appearanceOpen && appearance && onUpdateAppearance && (
+        <>
+          <div
+            className="fixed inset-0 z-30"
+            aria-hidden="true"
+            onClick={() => setAppearanceOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-label="閱讀外觀設定"
+            className="absolute top-12 right-4 z-40 w-72 p-4 border shadow-lg space-y-3 text-xs"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-strong)",
+              borderRadius: "var(--radius-md)",
+              fontFamily: "var(--font-ui)",
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">閱讀外觀</span>
+              <button
+                type="button"
+                aria-label="關閉外觀設定"
+                onClick={() => setAppearanceOpen(false)}
+                className="px-1.5 py-0.5 border cursor-pointer"
+                style={{
+                  borderRadius: "var(--radius-sm)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                關閉
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span style={{ color: "var(--text-secondary)" }}>主題</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {THEME_MODES.map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onUpdateAppearance({ theme: mode })}
+                    className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 border cursor-pointer"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        appearance.theme === mode
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        appearance.theme === mode ? "var(--accent-subtle)" : "var(--bg-surface)",
+                      color:
+                        appearance.theme === mode ? "var(--accent-primary)" : "var(--text-primary)",
+                    }}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border shrink-0"
+                      style={{
+                        backgroundColor: `var(--swatch-theme-${mode})`,
+                        borderColor: "var(--border-strong)",
+                      }}
+                      aria-hidden="true"
+                    />
+                    {APPEARANCE_THEME_LABELS[mode]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span style={{ color: "var(--text-secondary)" }}>字體</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ["sans", "無襯線"],
+                    ["serif", "明體"],
+                  ] as const
+                ).map(([font, label]) => (
+                  <button
+                    key={font}
+                    type="button"
+                    onClick={() => onUpdateAppearance({ fontFamily: font })}
+                    className="px-2 py-1.5 border cursor-pointer"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        appearance.fontFamily === font
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        appearance.fontFamily === font
+                          ? "var(--accent-subtle)"
+                          : "var(--bg-surface)",
+                      color:
+                        appearance.fontFamily === font
+                          ? "var(--accent-primary)"
+                          : "var(--text-primary)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span style={{ color: "var(--text-secondary)" }}>字級</span>
+              <div className="inline-flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="縮小字級"
+                  disabled={appearance.fontSize <= 16}
+                  onClick={() =>
+                    onUpdateAppearance({ fontSize: Math.max(16, appearance.fontSize - 1) })
+                  }
+                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
+                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+                >
+                  A−
+                </button>
+                <span className="w-10 text-center font-medium">{appearance.fontSize}px</span>
+                <button
+                  type="button"
+                  aria-label="放大字級"
+                  disabled={appearance.fontSize >= 22}
+                  onClick={() =>
+                    onUpdateAppearance({ fontSize: Math.min(22, appearance.fontSize + 1) })
+                  }
+                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
+                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span style={{ color: "var(--text-secondary)" }}>行距</span>
+              <div className="inline-flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="縮小行距"
+                  disabled={appearance.lineHeight <= 1.6}
+                  onClick={() =>
+                    onUpdateAppearance({
+                      lineHeight: Math.max(1.6, Number((appearance.lineHeight - 0.1).toFixed(1))),
+                    })
+                  }
+                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
+                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+                >
+                  −
+                </button>
+                <span className="w-10 text-center font-medium">
+                  {appearance.lineHeight.toFixed(1)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="增加行距"
+                  disabled={appearance.lineHeight >= 2.0}
+                  onClick={() =>
+                    onUpdateAppearance({
+                      lineHeight: Math.min(2.0, Number((appearance.lineHeight + 0.1).toFixed(1))),
+                    })
+                  }
+                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
+                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Independent Scrollable 3-Column Area */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -549,7 +817,7 @@ export function ReaderShell({
                         </h1>
                         <div className="space-y-5">
                           {(paragraphs.length > 0 ? paragraphs : [ch.text]).map((para, pIdx) => (
-                            <p key={pIdx} className="leading-[1.9] tracking-[0.02em] break-words">
+                            <p key={pIdx} className="tracking-[0.02em] break-words">
                               {renderHighlightedText(para, highlights)}
                             </p>
                           ))}
@@ -654,24 +922,44 @@ export function ReaderShell({
       {cheatsheetOpen && (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="快捷鍵速查表"
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCheatsheetOpen(false);
+          }}
         >
           <div
-            className="w-full max-w-sm p-5 border space-y-2 text-xs"
+            className="w-full max-w-sm p-5 border space-y-2 text-xs shadow-lg"
             style={{
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-subtle)",
               borderRadius: "var(--radius-lg)",
             }}
           >
-            <h2 className="text-sm font-semibold">快捷鍵速查表</h2>
+            <div className="flex items-center justify-between pb-1">
+              <h2 className="text-sm font-semibold">快捷鍵速查表</h2>
+              <button
+                type="button"
+                aria-label="關閉快捷鍵速查表"
+                onClick={() => setCheatsheetOpen(false)}
+                className="px-2 py-0.5 border cursor-pointer"
+                style={{
+                  borderRadius: "var(--radius-sm)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                關閉
+              </button>
+            </div>
             <p>[ / ]：切換左側欄／右側欄</p>
             <p>← / → 或 J / K：上一章／下一章</p>
             <p>F：切換極致專注模式</p>
             <p>S：PDF 區域截圖模式</p>
             <p>?：顯示／隱藏此速查表</p>
+            <p>Esc：關閉彈窗或退出截圖模式</p>
           </div>
         </div>
       )}

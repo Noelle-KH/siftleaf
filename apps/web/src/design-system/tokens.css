@@ -52,6 +52,15 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+
+  /* Theme & Accent Preview Swatches (for UI selectors) */
+  --swatch-theme-light: #ffffff;
+  --swatch-theme-dark: #181a1e;
+  --swatch-theme-sepia: #f6f1e7;
+  --swatch-accent-blue: #2563eb;
+  --swatch-accent-amber: #d97706;
+  --swatch-accent-sage: #059669;
+  --swatch-accent-mono: #18181b;
 }
 
 [data-font="sans"] {

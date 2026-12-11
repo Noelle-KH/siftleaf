@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   DEFAULT_USER_PREFERENCES,
   ReadingIdleTimer,
+  slugifyFilename,
   type Book,
   type BookChapterContent,
   type BookStatus,
@@ -87,7 +88,7 @@ export interface AppProps {
 }
 
 function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
-  const { setTheme, setAccent, setFontFamily } = useAppearance();
+  const { setTheme, setAccent, setFontFamily, setFontSize, setLineHeight } = useAppearance();
   const [user, setUser] = useState<User | null>(initialUser ?? null);
   const [authChecked, setAuthChecked] = useState(skipInitialFetch || initialUser !== undefined);
   const [activeTab, setActiveTab] = useState<ActiveTab>("library");
@@ -102,6 +103,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [pdfConvertingText, setPdfConvertingText] = useState(false);
   const [pdfJumpPage, setPdfJumpPage] = useState<number | undefined>(undefined);
   const [annotations, setAnnotations] = useState<AnnotationDto[]>([]);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
   const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
   const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -140,6 +142,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       setTheme(prefs.theme);
       setAccent(prefs.accentColor);
       setFontFamily(prefs.fontFamily);
+      setFontSize(prefs.fontSize);
+      setLineHeight(prefs.lineHeight);
     }
     if (booksRes.ok) {
       const list = (await booksRes.json()) as Book[];
@@ -156,7 +160,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       if (cfg.maskedApiKey) setAiMaskedKey(cfg.maskedApiKey);
       if (cfg.model) setAiModelInput(cfg.model);
     }
-  }, [selectedBookId, setAccent, setFontFamily, setTheme]);
+  }, [selectedBookId, setAccent, setFontFamily, setFontSize, setLineHeight, setTheme]);
 
   useEffect(() => {
     if (skipInitialFetch) return;
@@ -276,7 +280,11 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
   }, []);
 
-  const handleUploadBook = async (payload: { file: File; title: string; author: string }) => {
+  const handleUploadBook = async (payload: {
+    file: File;
+    title: string;
+    author: string;
+  }): Promise<string | void> => {
     const formData = new FormData();
     formData.append("file", payload.file);
     formData.append("title", payload.title);
@@ -292,6 +300,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       setBooks((prev) => [created, ...prev]);
       setSelectedBookId(created.id);
       setStatusMessage(`已上傳：${created.title}`);
+      return created.id;
     } else {
       const err = (await res.json()) as { error?: string };
       setStatusMessage(`上傳失敗：${err.error ?? res.status}`);
@@ -300,6 +309,12 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleUpdatePreferences = async (patch: UpdatePreferencesInput) => {
     setPreferences((prev) => ({ ...prev, ...patch }));
+    if (patch.theme) setTheme(patch.theme);
+    if (patch.accentColor) setAccent(patch.accentColor);
+    if (patch.fontFamily) setFontFamily(patch.fontFamily);
+    if (typeof patch.fontSize === "number") setFontSize(patch.fontSize);
+    if (typeof patch.lineHeight === "number") setLineHeight(patch.lineHeight);
+
     const res = await fetch(apiUrl("/api/preferences"), {
       method: "PATCH",
       credentials: "include",
@@ -635,7 +650,13 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = payload.mode === "atomic_card" ? "siftleaf-cards.zip" : "siftleaf-note.md";
+      const fileSlug = slugifyFilename(activeBook?.title ?? "siftleaf-note");
+      a.download =
+        payload.mode === "atomic_card"
+          ? `${fileSlug}-cards.zip`
+          : res.headers.get("content-type")?.includes("zip")
+            ? `${fileSlug}.zip`
+            : `${fileSlug}.md`;
       a.click();
       URL.revokeObjectURL(url);
       setStatusMessage("已觸發 Obsidian 匯出下載");
@@ -789,6 +810,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             isOpen={showUploadModal}
             onClose={() => setShowUploadModal(false)}
             onUpload={handleUploadBook}
+            onOpenBook={(bookId) => void handleOpenBook(bookId)}
           />
 
           <LibraryView
@@ -796,6 +818,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             onOpenBook={handleOpenBook}
             onChangeStatus={handleChangeBookStatus}
             onDeleteBook={handleDeleteBook}
+            onUploadClick={() => setShowUploadModal(true)}
           />
         </main>
       )}
@@ -806,6 +829,14 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           format={activeBook?.format ?? "epub"}
           defaultReadingMode={preferences.readingMode}
           initialLocation={activeBook?.lastLocation ?? null}
+          progressPercent={activeBook?.progressPercent}
+          appearance={{
+            theme: preferences.theme,
+            fontFamily: preferences.fontFamily,
+            fontSize: preferences.fontSize,
+            lineHeight: preferences.lineHeight,
+          }}
+          onUpdateAppearance={(patch) => void handleUpdatePreferences(patch)}
           chapters={
             activeBook?.format === "pdf"
               ? pdfTextViewActive && pdfTextCache[activeBook.id]
@@ -951,19 +982,52 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <p className="flex-1">{ann.textQuote ?? `[PDF 截圖 · ${ann.location}]`}</p>
-                        <button
-                          type="button"
-                          aria-label={`刪除筆記 ${ann.id}`}
-                          onClick={() => handleDeleteAnnotation(ann.id)}
-                          className="px-1.5 py-0.5 text-xs border shrink-0 cursor-pointer"
-                          style={{
-                            borderRadius: "var(--radius-sm)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--status-danger)",
-                          }}
-                        >
-                          刪除
-                        </button>
+                        {confirmDeleteNoteId === ann.id ? (
+                          <div className="inline-flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`確認刪除筆記 ${ann.id}`}
+                              onClick={() => {
+                                setConfirmDeleteNoteId(null);
+                                void handleDeleteAnnotation(ann.id);
+                              }}
+                              className="px-1.5 py-0.5 text-xs font-medium cursor-pointer"
+                              style={{
+                                borderRadius: "var(--radius-sm)",
+                                backgroundColor: "var(--status-danger)",
+                                color: "var(--accent-contrast)",
+                              }}
+                            >
+                              確認
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteNoteId(null)}
+                              className="px-1.5 py-0.5 text-xs border cursor-pointer"
+                              style={{
+                                borderRadius: "var(--radius-sm)",
+                                borderColor: "var(--border-subtle)",
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`刪除筆記 ${ann.id}`}
+                            onClick={() => setConfirmDeleteNoteId(ann.id)}
+                            className="px-1.5 py-0.5 text-xs border shrink-0 cursor-pointer"
+                            style={{
+                              borderRadius: "var(--radius-sm)",
+                              borderColor: "var(--border-subtle)",
+                              color: "var(--status-danger)",
+                            }}
+                          >
+                            刪除
+                          </button>
+                        )}
                       </div>
                       {ann.type === "pdf_crop" && ann.imageStorageKey && (
                         <div className="space-y-1.5">
@@ -1021,7 +1085,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
               <button
                 type="button"
-                onClick={() => setShowExportModal((v) => !v)}
+                onClick={() => setShowExportModal(true)}
                 className="w-full py-2 text-xs font-medium cursor-pointer"
                 style={{
                   backgroundColor: "var(--accent-primary)",
@@ -1031,39 +1095,40 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
               >
                 開啟 Obsidian 匯出預覽
               </button>
-
-              {showExportModal && (
-                <ObsidianExportModal
-                  bookTitle={activeBook?.title ?? "Siftleaf Demo Book"}
-                  author={activeBook?.author ?? "Siftleaf"}
-                  area={activeBook?.area ?? "Reading"}
-                  tags={activeBook?.tags ?? []}
-                  progressPercent={activeBook?.progressPercent ?? 0}
-                  summaryMarkdown={activeBook?.summaryMarkdown ?? null}
-                  palette={preferences.highlightPalette}
-                  annotations={annotations.map((a) => ({
-                    id: a.id,
-                    type: a.type,
-                    colorKey: a.colorKey,
-                    chapterTitle: a.chapterTitle,
-                    textQuote: a.textQuote,
-                    noteMarkdown: a.noteMarkdown,
-                    imageRelativePath: null,
-                  }))}
-                  atomicCards={[
-                    {
-                      title: "Focus First Reading",
-                      tags: ["reading", "focus"],
-                      coreInsight: "Collapsing sidebars by default eliminates reading friction.",
-                      relatedLinks: ["[[Productivity]]"],
-                      source: activeBook?.title ?? "Siftleaf Demo Book",
-                    },
-                  ]}
-                  onExport={handleExport}
-                />
-              )}
             </div>
           }
+        />
+      )}
+
+      {showExportModal && (
+        <ObsidianExportModal
+          bookTitle={activeBook?.title ?? "Siftleaf Demo Book"}
+          author={activeBook?.author ?? "Siftleaf"}
+          area={activeBook?.area ?? "Reading"}
+          tags={activeBook?.tags ?? []}
+          progressPercent={activeBook?.progressPercent ?? 0}
+          summaryMarkdown={activeBook?.summaryMarkdown ?? null}
+          palette={preferences.highlightPalette}
+          annotations={annotations.map((a) => ({
+            id: a.id,
+            type: a.type,
+            colorKey: a.colorKey,
+            chapterTitle: a.chapterTitle,
+            textQuote: a.textQuote,
+            noteMarkdown: a.noteMarkdown,
+            imageRelativePath: null,
+          }))}
+          atomicCards={[
+            {
+              title: "Focus First Reading",
+              tags: ["reading", "focus"],
+              coreInsight: "Collapsing sidebars by default eliminates reading friction.",
+              relatedLinks: ["[[Productivity]]"],
+              source: activeBook?.title ?? "Siftleaf Demo Book",
+            },
+          ]}
+          onExport={handleExport}
+          onClose={() => setShowExportModal(false)}
         />
       )}
 

@@ -63,4 +63,42 @@ describe("LibraryView", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Later/i }));
     expect(screen.getByText("Deep Work")).toBeInTheDocument();
   });
+
+  it("supports All tab, sorting, progress bar, and two-step delete confirmation", () => {
+    const onOpenBook = vi.fn();
+    const onChangeStatus = vi.fn();
+    const onDeleteBook = vi.fn();
+
+    render(
+      <LibraryView
+        books={SAMPLE_BOOKS}
+        onOpenBook={onOpenBook}
+        onChangeStatus={onChangeStatus}
+        onDeleteBook={onDeleteBook}
+      />,
+    );
+
+    // Switch to All tab to see both books
+    fireEvent.click(screen.getByRole("tab", { name: /全部/ }));
+    expect(screen.getByText("Quantitative Trading")).toBeInTheDocument();
+    expect(screen.getByText("Deep Work")).toBeInTheDocument();
+
+    // Progress bars are rendered
+    const bars = screen.getAllByRole("progressbar");
+    expect(bars).toHaveLength(2);
+
+    // Sort by title ascending -> Deep Work comes first
+    fireEvent.change(screen.getByLabelText("排序方式"), { target: { value: "title" } });
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Deep Work");
+    expect(items[1]).toHaveTextContent("Quantitative Trading");
+
+    // Two-step delete confirmation prevents accidental deletion
+    const deleteBtns = screen.getAllByRole("button", { name: "刪除" });
+    fireEvent.click(deleteBtns[0]!);
+    expect(onDeleteBook).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "確認刪除" }));
+    expect(onDeleteBook).toHaveBeenCalledWith("b2");
+  });
 });
