@@ -54,11 +54,19 @@ export function findTextQuoteMatch(
   return { start: bestStart, end: bestStart + quote.length };
 }
 
+export interface InlineTextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+}
+
 export type ChapterBlock =
   | { type: "heading"; level: 1 | 2 | 3; text: string }
-  | { type: "paragraph"; text: string }
-  | { type: "blockquote"; text: string }
-  | { type: "list"; ordered: boolean; items: string[] };
+  | { type: "paragraph"; text: string; runs?: readonly InlineTextRun[] }
+  | { type: "blockquote"; text: string; runs?: readonly InlineTextRun[] }
+  | { type: "list"; ordered: boolean; items: string[] }
+  | { type: "image"; src: string; alt?: string };
 
 export interface BookChapterContent {
   id: string;

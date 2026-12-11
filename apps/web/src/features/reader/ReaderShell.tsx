@@ -16,6 +16,7 @@ import {
   type FontFamily,
   type HighlightColorDefinition,
   type HighlightColorKey,
+  type InlineTextRun,
   type ReadingMode,
   type ThemeMode,
   type UpdatePreferencesInput,
@@ -40,6 +41,7 @@ export interface ReaderHighlightMark {
   id: string;
   colorKey: HighlightColorKey;
   textQuote: string;
+  noteMarkdown?: string | null;
 }
 
 export interface ReaderShellProps {
@@ -66,6 +68,11 @@ export interface ReaderShellProps {
     chapterTitle: string;
     location: string;
   }) => void;
+  onUpdateHighlight?: (
+    id: string,
+    patch: { colorKey?: HighlightColorKey; noteMarkdown?: string | null },
+  ) => void;
+  onDeleteHighlight?: (id: string) => void;
   onAskAi?: (
     mode: "explain" | "translate" | "ask",
     text: string,
@@ -89,15 +96,16 @@ export interface ReaderShellProps {
 function renderHighlightedText(
   text: string,
   highlights: readonly ReaderHighlightMark[],
+  onMarkClick?: (mark: ReaderHighlightMark, rect: DOMRect) => void,
 ): ReactNode {
   if (highlights.length === 0) return text;
-  let segments: Array<{ text: string; colorKey?: HighlightColorKey }> = [{ text }];
+  let segments: Array<{ text: string; highlight?: ReaderHighlightMark }> = [{ text }];
 
   for (const hl of highlights) {
     if (!hl.textQuote) continue;
-    const nextSegments: Array<{ text: string; colorKey?: HighlightColorKey }> = [];
+    const nextSegments: Array<{ text: string; highlight?: ReaderHighlightMark }> = [];
     for (const seg of segments) {
-      if (seg.colorKey) {
+      if (seg.highlight) {
         nextSegments.push(seg);
         continue;
       }
@@ -106,7 +114,7 @@ function renderHighlightedText(
         nextSegments.push(seg);
       } else {
         if (idx > 0) nextSegments.push({ text: seg.text.slice(0, idx) });
-        nextSegments.push({ text: hl.textQuote, colorKey: hl.colorKey });
+        nextSegments.push({ text: hl.textQuote, highlight: hl });
         const rest = seg.text.slice(idx + hl.textQuote.length);
         if (rest) nextSegments.push({ text: rest });
       }
@@ -115,14 +123,21 @@ function renderHighlightedText(
   }
 
   return segments.map((seg, i) =>
-    seg.colorKey ? (
+    seg.highlight ? (
       <mark
         key={i}
+        data-annotation-id={seg.highlight.id}
+        onClick={(e) => {
+          if (!onMarkClick) return;
+          e.stopPropagation();
+          onMarkClick(seg.highlight!, e.currentTarget.getBoundingClientRect());
+        }}
         style={{
-          backgroundColor: `var(--hl-${seg.colorKey}-bg)`,
+          backgroundColor: `var(--hl-${seg.highlight.colorKey}-bg)`,
           color: "inherit",
           borderRadius: "2px",
           padding: "0 2px",
+          cursor: onMarkClick ? "pointer" : undefined,
         }}
       >
         {seg.text}
@@ -131,6 +146,37 @@ function renderHighlightedText(
       <span key={i}>{seg.text}</span>
     ),
   );
+}
+
+function renderRunsWithHighlights(
+  runs: readonly InlineTextRun[],
+  highlights: readonly ReaderHighlightMark[],
+  onMarkClick?: (mark: ReaderHighlightMark, rect: DOMRect) => void,
+): ReactNode {
+  return runs.map((run, idx) => {
+    let content: ReactNode = renderHighlightedText(run.text, highlights, onMarkClick);
+    if (run.code) {
+      content = (
+        <code
+          className="px-1 py-0.5 text-[0.9em]"
+          style={{
+            backgroundColor: "var(--bg-subtle)",
+            borderRadius: "var(--radius-sm)",
+            fontFamily: "var(--font-mono)",
+          }}
+        >
+          {content}
+        </code>
+      );
+    }
+    if (run.italic) {
+      content = <em>{content}</em>;
+    }
+    if (run.bold) {
+      content = <strong>{content}</strong>;
+    }
+    return <span key={idx}>{content}</span>;
+  });
 }
 
 const TOOLBAR_VIEWPORT_MARGIN = 12;
@@ -177,6 +223,8 @@ export function ReaderShell({
   onActiveChapterChange,
   jumpToChapter = null,
   onCreateHighlight,
+  onUpdateHighlight,
+  onDeleteHighlight,
   onAskAi,
   renderCustomCanvas,
   rightPanel,
@@ -198,8 +246,15 @@ export function ReaderShell({
     top: number;
     left: number;
   } | null>(null);
+  const [activeMarkPopover, setActiveMarkPopover] = useState<{
+    mark: ReaderHighlightMark;
+    top: number;
+    left: number;
+    noteDraft: string;
+  } | null>(null);
 
   const floatingToolbarRef = useRef<HTMLDivElement | null>(null);
+  const markPopoverRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const scrollThrottleRef = useRef<number | null>(null);
   const lastReportedLocationRef = useRef<string | null>(null);
@@ -306,6 +361,9 @@ export function ReaderShell({
       if (cheatsheetOpen) {
         event.preventDefault();
         setCheatsheetOpen(false);
+      } else if (activeMarkPopover) {
+        event.preventDefault();
+        setActiveMarkPopover(null);
       } else if (appearanceOpen) {
         event.preventDefault();
         setAppearanceOpen(false);
@@ -319,7 +377,37 @@ export function ReaderShell({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cheatsheetOpen, appearanceOpen, floatingSelection, cropMode]);
+  }, [cheatsheetOpen, activeMarkPopover, appearanceOpen, floatingSelection, cropMode]);
+
+  useEffect(() => {
+    if (!activeMarkPopover) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (target && markPopoverRef.current?.contains(target)) return;
+      setActiveMarkPopover(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, [activeMarkPopover]);
+
+  const handleMarkClick = useCallback(
+    (mark: ReaderHighlightMark, rect: DOMRect) => {
+      if (!onUpdateHighlight && !onDeleteHighlight) return;
+      setFloatingSelection(null);
+      const pos = computeClampedToolbarPos(rect, 280, 160);
+      setActiveMarkPopover({
+        mark,
+        top: pos.top,
+        left: pos.left,
+        noteDraft: mark.noteMarkdown ?? "",
+      });
+    },
+    [onUpdateHighlight, onDeleteHighlight],
+  );
 
   const computedProgress =
     typeof progressPercent === "number"
@@ -986,17 +1074,48 @@ export function ReaderShell({
                         <div className="space-y-5">
                           {ch.blocks && ch.blocks.length > 0
                             ? ch.blocks.map((block, bIdx) => {
+                                if (block.type === "image") {
+                                  return (
+                                    <figure key={bIdx} className="my-5 text-center space-y-1.5">
+                                      <img
+                                        src={block.src}
+                                        alt={block.alt ?? ""}
+                                        className="max-w-full h-auto mx-auto border"
+                                        style={{
+                                          borderRadius: "var(--radius-sm)",
+                                          borderColor: "var(--border-subtle)",
+                                        }}
+                                      />
+                                      {block.alt && (
+                                        <figcaption
+                                          className="text-xs"
+                                          style={{ color: "var(--text-muted)" }}
+                                        >
+                                          {block.alt}
+                                        </figcaption>
+                                      )}
+                                    </figure>
+                                  );
+                                }
                                 if (block.type === "heading") {
                                   if (block.level === 2) {
                                     return (
                                       <h2 key={bIdx} className="text-lg font-semibold mt-7 mb-2">
-                                        {renderHighlightedText(block.text, highlights)}
+                                        {renderHighlightedText(
+                                          block.text,
+                                          highlights,
+                                          handleMarkClick,
+                                        )}
                                       </h2>
                                     );
                                   }
                                   return (
                                     <h3 key={bIdx} className="text-base font-semibold mt-5 mb-1">
-                                      {renderHighlightedText(block.text, highlights)}
+                                      {renderHighlightedText(
+                                        block.text,
+                                        highlights,
+                                        handleMarkClick,
+                                      )}
                                     </h3>
                                   );
                                 }
@@ -1010,7 +1129,17 @@ export function ReaderShell({
                                         color: "var(--text-secondary)",
                                       }}
                                     >
-                                      {renderHighlightedText(block.text, highlights)}
+                                      {block.runs && block.runs.length > 0
+                                        ? renderRunsWithHighlights(
+                                            block.runs,
+                                            highlights,
+                                            handleMarkClick,
+                                          )
+                                        : renderHighlightedText(
+                                            block.text,
+                                            highlights,
+                                            handleMarkClick,
+                                          )}
                                     </blockquote>
                                   );
                                 }
@@ -1023,7 +1152,7 @@ export function ReaderShell({
                                     >
                                       {block.items.map((item, iIdx) => (
                                         <li key={iIdx} className="break-words">
-                                          {renderHighlightedText(item, highlights)}
+                                          {renderHighlightedText(item, highlights, handleMarkClick)}
                                         </li>
                                       ))}
                                     </ListTag>
@@ -1031,13 +1160,23 @@ export function ReaderShell({
                                 }
                                 return (
                                   <p key={bIdx} className="tracking-[0.02em] break-words">
-                                    {renderHighlightedText(block.text, highlights)}
+                                    {block.runs && block.runs.length > 0
+                                      ? renderRunsWithHighlights(
+                                          block.runs,
+                                          highlights,
+                                          handleMarkClick,
+                                        )
+                                      : renderHighlightedText(
+                                          block.text,
+                                          highlights,
+                                          handleMarkClick,
+                                        )}
                                   </p>
                                 );
                               })
                             : (paragraphs.length > 0 ? paragraphs : [ch.text]).map((para, pIdx) => (
                                 <p key={pIdx} className="tracking-[0.02em] break-words">
-                                  {renderHighlightedText(para, highlights)}
+                                  {renderHighlightedText(para, highlights, handleMarkClick)}
                                 </p>
                               ))}
                         </div>
@@ -1136,6 +1275,125 @@ export function ReaderShell({
             onSelectColor={handlePickHighlightColor}
             onAskAi={handleFloatingAskAi}
           />
+        </div>
+      )}
+
+      {activeMarkPopover && (
+        <div
+          ref={markPopoverRef}
+          role="dialog"
+          aria-label="快速編輯劃線"
+          data-testid="mark-quick-popover"
+          className="fixed z-40 w-72 p-3 border shadow-lg space-y-2.5 text-xs"
+          style={{
+            top: `${activeMarkPopover.top}px`,
+            left: `${activeMarkPopover.left}px`,
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            borderRadius: "var(--radius-md)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {[...palette]
+                .sort((a, b) => a.order - b.order)
+                .map((item) => {
+                  const selected = activeMarkPopover.mark.colorKey === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      title={item.label}
+                      aria-label={`改色為 ${item.label}`}
+                      onClick={() => {
+                        onUpdateHighlight?.(activeMarkPopover.mark.id, { colorKey: item.key });
+                        setActiveMarkPopover((prev) =>
+                          prev ? { ...prev, mark: { ...prev.mark, colorKey: item.key } } : null,
+                        );
+                      }}
+                      className="w-5 h-5 rounded-full cursor-pointer"
+                      style={{
+                        backgroundColor: `var(--hl-${item.key}-edge)`,
+                        outline: selected ? "2px solid var(--accent-primary)" : "none",
+                        outlineOffset: "2px",
+                      }}
+                    />
+                  );
+                })}
+            </div>
+            {onDeleteHighlight && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteHighlight(activeMarkPopover.mark.id);
+                  setActiveMarkPopover(null);
+                }}
+                className="px-2 py-0.5 border cursor-pointer"
+                style={{
+                  borderRadius: "var(--radius-sm)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                刪除劃線
+              </button>
+            )}
+          </div>
+
+          {onUpdateHighlight && (
+            <div className="space-y-1.5">
+              <textarea
+                aria-label="快速編輯心得"
+                rows={2}
+                value={activeMarkPopover.noteDraft}
+                onChange={(e) =>
+                  setActiveMarkPopover((prev) =>
+                    prev ? { ...prev, noteDraft: e.target.value } : null,
+                  )
+                }
+                placeholder="輸入個人心得..."
+                className="w-full px-2 py-1 text-xs border"
+                style={{
+                  borderRadius: "var(--radius-sm)",
+                  backgroundColor: "var(--bg-subtle)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              />
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveMarkPopover(null)}
+                  className="px-2 py-1 border cursor-pointer"
+                  style={{
+                    borderRadius: "var(--radius-sm)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateHighlight(activeMarkPopover.mark.id, {
+                      noteMarkdown: activeMarkPopover.noteDraft.trim() || null,
+                    });
+                    setActiveMarkPopover(null);
+                  }}
+                  className="px-2.5 py-1 font-medium cursor-pointer"
+                  style={{
+                    borderRadius: "var(--radius-sm)",
+                    backgroundColor: "var(--accent-primary)",
+                    color: "var(--accent-contrast)",
+                  }}
+                >
+                  儲存心得
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
