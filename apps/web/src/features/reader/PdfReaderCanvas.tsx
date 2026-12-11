@@ -723,7 +723,7 @@ export function PdfReaderCanvas({
               max={Math.max(1, numPages)}
               value={pageInput}
               onChange={(e) => setPageInput(e.target.value)}
-              className="w-14 px-1.5 py-0.5 text-center border"
+              className="w-12 px-1.5 py-0.5 text-center border focus:outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
               style={{
                 borderRadius: "var(--radius-sm)",
                 backgroundColor: "var(--bg-subtle)",

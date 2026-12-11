@@ -5,6 +5,19 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **M9 架構體質、URL 路由與大檔 PDF 虛擬化**：
+  - 導入輕量 History API URL 路由（`apps/web/src/lib/router.ts`），支援 `/library`、`/read/:bookId`、`/stats`、`/settings` 重新整理保留當前書籍與瀏覽器上一頁／下一頁導覽。
+  - 將 `App.tsx` 業務狀態拆分為 `useBooks`、`useAnnotations` 與 `useAiAssistant` 三支專責 Hooks，提升可維護性與可測試性。
+  - `PdfReaderCanvas` 連續捲動模式導入 `IntersectionObserver` + `getVirtualizedPageWindow()` 真虛擬化，僅掛載可視頁 ± 2 頁 Canvas 並以預估尺寸佔位卸載離屏頁。
+  - 首次載入超過 2 秒自動顯示 Render 雲端伺服器冷啟動友善喚醒提示。
+  - 新增 `.github/workflows/ci.yml` 自動化 CI 品質閘道（`typecheck`、`lint`、`test:coverage`、`build`）。
+
+### Changed
+- `tokens.css` 補上 `color-scheme: light / dark` 主題對齊並隱藏 `<input type="number">` 原生白色微調箭頭，優化深色模式表單視覺一致性。
+
 ## [1.3.0] - 2026-12-11
 
 ### Added

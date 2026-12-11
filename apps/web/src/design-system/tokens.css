@@ -2,6 +2,7 @@
 
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   /* Surfaces */
   --bg-canvas: #ffffff;
   --bg-surface: #f8f9fa;
@@ -76,6 +77,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-canvas: #111214;
   --bg-surface: #181a1e;
   --bg-elevated: #202328;
@@ -99,6 +101,7 @@
 }
 
 [data-theme="sepia"] {
+  color-scheme: light;
   --bg-canvas: #f6f1e7;
   --bg-surface: #efe8da;
   --bg-elevated: #faf6ee;
@@ -196,4 +199,16 @@ body {
 
 *::-webkit-scrollbar-button {
   display: none;
+}
+
+/* Remove clunky native number input spin buttons */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
