@@ -40,6 +40,7 @@ export {
 } from "./schemas/auth-prefs.js";
 
 export {
+  AiUsageStatsSchema,
   BOOK_FORMATS,
   BOOK_STATUSES,
   BookFormatSchema,
@@ -50,6 +51,7 @@ export {
   StatsRangeSchema,
   UpdateBookInputSchema,
   UpdateProgressInputSchema,
+  type AiUsageStats,
   type Book,
   type BookFormat,
   type BookStatus,

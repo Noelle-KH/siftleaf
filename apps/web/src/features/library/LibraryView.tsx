@@ -1,15 +1,26 @@
 import { useMemo, useState } from "react";
-import { BOOK_STATUSES, type Book, type BookStatus } from "@siftleaf/shared";
+import { BOOK_STATUSES, type Book, type BookFormat, type BookStatus } from "@siftleaf/shared";
+
+export interface BookMetadataPatch {
+  title: string;
+  author: string;
+  area: string;
+  tags: string[];
+}
 
 export interface LibraryViewProps {
   books: Book[];
   onOpenBook: (bookId: string) => void;
   onChangeStatus: (bookId: string, status: BookStatus) => void;
+  onEditBook?: (bookId: string, patch: BookMetadataPatch) => void;
   onDeleteBook?: (bookId: string) => void;
   onUploadClick?: () => void;
+  presetAreas?: readonly string[];
+  presetTags?: readonly string[];
 }
 
 type LibraryFilter = BookStatus | "all";
+type FormatFilter = BookFormat | "all";
 type SortKey = "recent" | "progress" | "title";
 
 const STATUS_LABELS: Record<LibraryFilter, string> = {
@@ -21,17 +32,50 @@ const STATUS_LABELS: Record<LibraryFilter, string> = {
 
 const FILTER_TABS: readonly LibraryFilter[] = [...BOOK_STATUSES, "all"];
 
+function parseTagsInput(raw: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(/[,，]/)) {
+    const cleaned = part.trim().replace(/^#+/, "");
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      result.push(cleaned);
+    }
+  }
+  return result;
+}
+
 export function LibraryView({
   books,
   onOpenBook,
   onChangeStatus,
+  onEditBook,
   onDeleteBook,
   onUploadClick,
+  presetAreas = [],
+  presetTags = [],
 }: LibraryViewProps) {
   const [activeStatus, setActiveStatus] = useState<LibraryFilter>("inbox");
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("recent");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingBookId, setEditingBookId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editAuthor, setEditAuthor] = useState("");
+  const [editArea, setEditArea] = useState("");
+  const [editTags, setEditTags] = useState("");
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of books) {
+      for (const tag of b.tags) {
+        if (tag.trim()) set.add(tag.trim());
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, "zh-Hant"));
+  }, [books]);
 
   const counts = useMemo(() => {
     const map: Record<LibraryFilter, number> = {
@@ -50,7 +94,15 @@ export function LibraryView({
     const q = query.trim().toLowerCase();
     const list = books.filter((b) => {
       if (activeStatus !== "all" && b.status !== activeStatus) return false;
-      if (q && !b.title.toLowerCase().includes(q) && !b.author.toLowerCase().includes(q)) {
+      if (formatFilter !== "all" && b.format !== formatFilter) return false;
+      if (activeTag && !b.tags.includes(activeTag)) return false;
+      if (
+        q &&
+        !b.title.toLowerCase().includes(q) &&
+        !b.author.toLowerCase().includes(q) &&
+        !(b.area ?? "").toLowerCase().includes(q) &&
+        !b.tags.some((t) => t.toLowerCase().includes(q))
+      ) {
         return false;
       }
       return true;
@@ -67,7 +119,16 @@ export function LibraryView({
       const timeB = Date.parse(b.lastReadAt ?? b.createdAt) || 0;
       return timeB - timeA;
     });
-  }, [books, activeStatus, query, sortBy]);
+  }, [books, activeStatus, formatFilter, activeTag, query, sortBy]);
+
+  const startEditing = (book: Book) => {
+    setConfirmDeleteId(null);
+    setEditingBookId(book.id);
+    setEditTitle(book.title);
+    setEditAuthor(book.author);
+    setEditArea(book.area ?? "");
+    setEditTags(book.tags.join(", "));
+  };
 
   return (
     <section className="space-y-4">
@@ -97,6 +158,23 @@ export function LibraryView({
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="格式篩選"
+            value={formatFilter}
+            onChange={(e) => setFormatFilter(e.target.value as FormatFilter)}
+            className="px-2.5 py-1.5 text-xs border cursor-pointer"
+            style={{
+              borderRadius: "var(--radius-sm)",
+              backgroundColor: "var(--bg-subtle)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <option value="all">全部格式</option>
+            <option value="epub">EPUB</option>
+            <option value="pdf">PDF</option>
+          </select>
+
+          <select
             aria-label="排序方式"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
@@ -116,7 +194,7 @@ export function LibraryView({
           <input
             type="search"
             aria-label="搜尋書庫"
-            placeholder="搜尋書名或作者..."
+            placeholder="搜尋書名、作者或標籤..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="px-3 py-1.5 text-sm border"
@@ -130,6 +208,49 @@ export function LibraryView({
         </div>
       </div>
 
+      {allTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="標籤篩選">
+          <span className="text-xs mr-1" style={{ color: "var(--text-muted)" }}>
+            標籤：
+          </span>
+          {activeTag && (
+            <button
+              type="button"
+              onClick={() => setActiveTag(null)}
+              className="px-2 py-0.5 text-xs border cursor-pointer"
+              style={{
+                borderRadius: "9999px",
+                borderColor: "var(--border-subtle)",
+                backgroundColor: "var(--bg-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              全部標籤
+            </button>
+          )}
+          {allTags.map((tag) => {
+            const selected = activeTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setActiveTag(selected ? null : tag)}
+                className="px-2.5 py-0.5 text-xs border cursor-pointer transition-colors"
+                style={{
+                  borderRadius: "9999px",
+                  borderColor: selected ? "var(--accent-primary)" : "var(--border-subtle)",
+                  backgroundColor: selected ? "var(--accent-subtle)" : "var(--bg-surface)",
+                  color: selected ? "var(--accent-primary)" : "var(--text-secondary)",
+                }}
+              >
+                #{tag}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <div
           className="p-8 border text-center text-sm space-y-3"
@@ -141,8 +262,8 @@ export function LibraryView({
           }}
         >
           <p>
-            {query.trim()
-              ? `找不到符合「${query.trim()}」的書籍。`
+            {query.trim() || activeTag || formatFilter !== "all"
+              ? "找不到符合目前篩選條件的書籍。"
               : `目前 ${STATUS_LABELS[activeStatus]} 分類沒有書籍。`}
           </p>
           {books.length === 0 && onUploadClick && (
@@ -165,154 +286,382 @@ export function LibraryView({
           {filtered.map((book) => {
             const pct = Math.max(0, Math.min(100, Math.round(book.progressPercent)));
             const isConfirmingDelete = confirmDeleteId === book.id;
+            const isEditing = editingBookId === book.id;
             return (
               <li
                 key={book.id}
-                className="flex flex-wrap items-center justify-between gap-4 p-4 border transition-colors"
+                className="p-4 border transition-colors space-y-3"
                 style={{
                   backgroundColor: "var(--bg-surface)",
-                  borderColor: "var(--border-subtle)",
+                  borderColor: isEditing ? "var(--accent-primary)" : "var(--border-subtle)",
                   borderRadius: "var(--radius-md)",
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => onOpenBook(book.id)}
-                  className="text-left flex-1 min-w-[200px] cursor-pointer space-y-1.5"
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="text-sm font-semibold truncate"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {book.title}
-                    </span>
-                    <span
-                      className="px-1.5 py-0.5 text-[10px] font-semibold uppercase border shrink-0"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        backgroundColor: "var(--bg-subtle)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      {book.format.toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                    {book.author || "Unknown"} · {pct}%
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label={`${book.title} 閱讀進度`}
-                    aria-valuenow={pct}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className="h-1.5 w-full max-w-xs overflow-hidden"
-                    style={{
-                      backgroundColor: "var(--bg-subtle)",
-                      borderRadius: "9999px",
-                    }}
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onOpenBook(book.id)}
+                    className="text-left flex-1 min-w-[200px] cursor-pointer space-y-1.5"
                   >
-                    <div
-                      className="h-full transition-all"
-                      style={{
-                        width: `${pct}%`,
-                        backgroundColor: "var(--accent-primary)",
-                      }}
-                    />
-                  </div>
-                </button>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {book.status !== "inbox" && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeStatus(book.id, "inbox")}
-                      className="px-2.5 py-1 text-xs border cursor-pointer"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      移回 Inbox
-                    </button>
-                  )}
-                  {book.status !== "later" && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeStatus(book.id, "later")}
-                      className="px-2.5 py-1 text-xs border cursor-pointer"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      移至稍後
-                    </button>
-                  )}
-                  {book.status !== "archive" && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeStatus(book.id, "archive")}
-                      className="px-2.5 py-1 text-xs border cursor-pointer"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      封存
-                    </button>
-                  )}
-                  {onDeleteBook &&
-                    (isConfirmingDelete ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmDeleteId(null);
-                            onDeleteBook(book.id);
-                          }}
-                          className="px-2.5 py-1 text-xs font-medium cursor-pointer"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="text-sm font-semibold truncate"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {book.title}
+                      </span>
+                      <span
+                        className="px-1.5 py-0.5 text-[10px] font-semibold uppercase border shrink-0"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "var(--bg-subtle)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {book.format.toUpperCase()}
+                      </span>
+                      {book.area && (
+                        <span
+                          className="px-1.5 py-0.5 text-[10px] border shrink-0"
                           style={{
                             borderRadius: "var(--radius-sm)",
-                            backgroundColor: "var(--status-danger)",
-                            color: "var(--accent-contrast)",
-                          }}
-                        >
-                          確認刪除
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-1 text-xs border cursor-pointer"
-                          style={{
-                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--accent-subtle)",
                             borderColor: "var(--border-subtle)",
-                            color: "var(--text-secondary)",
+                            color: "var(--accent-primary)",
                           }}
                         >
-                          取消
-                        </button>
+                          {book.area}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                      {book.author || "Unknown"} · {pct}%
+                    </div>
+                    {book.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {book.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-1.5 py-0.5 text-[10px]"
+                            style={{
+                              borderRadius: "9999px",
+                              backgroundColor: "var(--bg-subtle)",
+                              color: "var(--text-muted)",
+                            }}
+                          >
+                            #{tag}
+                          </span>
+                        ))}
                       </div>
-                    ) : (
+                    )}
+                    <div
+                      role="progressbar"
+                      aria-label={`${book.title} 閱讀進度`}
+                      aria-valuenow={pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-1.5 w-full max-w-xs overflow-hidden"
+                      style={{
+                        backgroundColor: "var(--bg-subtle)",
+                        borderRadius: "9999px",
+                      }}
+                    >
+                      <div
+                        className="h-full transition-all"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: "var(--accent-primary)",
+                        }}
+                      />
+                    </div>
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onEditBook && (
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteId(book.id)}
+                        onClick={() => (isEditing ? setEditingBookId(null) : startEditing(book))}
+                        className="px-2.5 py-1 text-xs border cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: isEditing ? "var(--accent-primary)" : "var(--border-subtle)",
+                          color: isEditing ? "var(--accent-primary)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {isEditing ? "收合編輯" : "編輯"}
+                      </button>
+                    )}
+                    {book.status !== "inbox" && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeStatus(book.id, "inbox")}
                         className="px-2.5 py-1 text-xs border cursor-pointer"
                         style={{
                           borderRadius: "var(--radius-sm)",
                           borderColor: "var(--border-subtle)",
-                          color: "var(--status-danger)",
+                          color: "var(--text-secondary)",
                         }}
                       >
-                        刪除
+                        移回 Inbox
                       </button>
-                    ))}
+                    )}
+                    {book.status !== "later" && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeStatus(book.id, "later")}
+                        className="px-2.5 py-1 text-xs border cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        移至稍後
+                      </button>
+                    )}
+                    {book.status !== "archive" && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeStatus(book.id, "archive")}
+                        className="px-2.5 py-1 text-xs border cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        封存
+                      </button>
+                    )}
+                    {onDeleteBook &&
+                      (isConfirmingDelete ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              onDeleteBook(book.id);
+                            }}
+                            className="px-2.5 py-1 text-xs font-medium cursor-pointer"
+                            style={{
+                              borderRadius: "var(--radius-sm)",
+                              backgroundColor: "var(--status-danger)",
+                              color: "var(--accent-contrast)",
+                            }}
+                          >
+                            確認刪除
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 text-xs border cursor-pointer"
+                            style={{
+                              borderRadius: "var(--radius-sm)",
+                              borderColor: "var(--border-subtle)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(book.id)}
+                          className="px-2.5 py-1 text-xs border cursor-pointer"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--status-danger)",
+                          }}
+                        >
+                          刪除
+                        </button>
+                      ))}
+                  </div>
                 </div>
+
+                {isEditing && onEditBook && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      onEditBook(book.id, {
+                        title: editTitle.trim() || book.title,
+                        author: editAuthor.trim(),
+                        area: editArea.trim(),
+                        tags: parseTagsInput(editTags),
+                      });
+                      setEditingBookId(null);
+                    }}
+                    className="pt-3 border-t grid grid-cols-1 sm:grid-cols-2 gap-3"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <label className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      <span>書名</span>
+                      <input
+                        aria-label="編輯書名"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-sm border"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "var(--bg-subtle)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-primary)",
+                        }}
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      <span>作者</span>
+                      <input
+                        aria-label="編輯作者"
+                        value={editAuthor}
+                        onChange={(e) => setEditAuthor(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-sm border"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "var(--bg-subtle)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-primary)",
+                        }}
+                      />
+                    </label>
+                    <div className="space-y-1.5">
+                      <label
+                        className="block space-y-1 text-xs"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <span>領域 (Area)</span>
+                        <input
+                          aria-label="編輯領域"
+                          value={editArea}
+                          onChange={(e) => setEditArea(e.target.value)}
+                          placeholder="例：Finance & Trading"
+                          className="w-full px-2.5 py-1.5 text-sm border"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--bg-subtle)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                      </label>
+                      {presetAreas.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {presetAreas.map((preset) => {
+                            const selected = editArea.trim() === preset;
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                aria-label={`套用領域 ${preset}`}
+                                onClick={() => setEditArea(selected ? "" : preset)}
+                                className="px-2 py-0.5 text-[11px] border cursor-pointer"
+                                style={{
+                                  borderRadius: "var(--radius-sm)",
+                                  borderColor: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--border-subtle)",
+                                  backgroundColor: selected
+                                    ? "var(--accent-subtle)"
+                                    : "var(--bg-subtle)",
+                                  color: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--text-secondary)",
+                                }}
+                              >
+                                {preset}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <label
+                        className="block space-y-1 text-xs"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <span>標籤（以逗號分隔）</span>
+                        <input
+                          aria-label="編輯標籤"
+                          value={editTags}
+                          onChange={(e) => setEditTags(e.target.value)}
+                          placeholder="例：quant, trading, notes"
+                          className="w-full px-2.5 py-1.5 text-sm border"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--bg-subtle)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                      </label>
+                      {presetTags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {presetTags.map((preset) => {
+                            const parsed = parseTagsInput(editTags);
+                            const selected = parsed.includes(preset);
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                aria-label={`切換標籤 ${preset}`}
+                                onClick={() => {
+                                  const next = selected
+                                    ? parsed.filter((t) => t !== preset)
+                                    : [...parsed, preset];
+                                  setEditTags(next.join(", "));
+                                }}
+                                className="px-2 py-0.5 text-[11px] border cursor-pointer"
+                                style={{
+                                  borderRadius: "9999px",
+                                  borderColor: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--border-subtle)",
+                                  backgroundColor: selected
+                                    ? "var(--accent-subtle)"
+                                    : "var(--bg-subtle)",
+                                  color: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--text-secondary)",
+                                }}
+                              >
+                                {selected ? `✓ #${preset}` : `+ #${preset}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="sm:col-span-2 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingBookId(null)}
+                        className="px-3 py-1.5 text-xs border cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3 py-1.5 text-xs font-medium cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          backgroundColor: "var(--accent-primary)",
+                          color: "var(--accent-contrast)",
+                        }}
+                      >
+                        儲存
+                      </button>
+                    </div>
+                  </form>
+                )}
               </li>
             );
           })}

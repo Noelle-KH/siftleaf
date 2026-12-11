@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **M10 Obsidian 自訂模板、書庫標籤與 AI 用量閉環**：
+  - 新增 `GET /api/stats/ai-usage` 多租戶隔離端點與 `AiUsageStatsSchema`，並在 `StatsDashboard` 呈現「BYOK AI 用量統計」（今日／本月／累計 Tokens 與請求次數）。
+  - 書庫（`LibraryView`）新增格式篩選（EPUB / PDF）、`#標籤` chips 篩選與書籍卡片行內編輯（書名／作者／Area／多標籤）。
+  - 設定頁新增「常用領域 (Area) 與標籤 (Tag)」管理（`TaxonomySettingsPanel`，持久化至 `user_preferences`），並在 `UploadBookModal` 與 `LibraryView` 編輯表單提供一鍵套用快捷按鈕；`POST /api/books` 同步支援上傳時直接寫入 `area` 與 `tags`。
+  - 設定頁新增「Obsidian 自訂匯出範本」管理面板（`ExportTemplatesPanel` 串接 `/api/export-templates` CRUD），`ObsidianExportModal` 支援形態 A 切換自訂範本即時預覽，以及形態 B 每張原子卡片勾選排除與標題／標籤／核心觀點行內編修。
 - **M9 架構體質、URL 路由與大檔 PDF 虛擬化**：
   - 導入輕量 History API URL 路由（`apps/web/src/lib/router.ts`），支援 `/library`、`/read/:bookId`、`/stats`、`/settings` 重新整理保留當前書籍與瀏覽器上一頁／下一頁導覽。
   - 將 `App.tsx` 業務狀態拆分為 `useBooks`、`useAnnotations` 與 `useAiAssistant` 三支專責 Hooks，提升可維護性與可測試性。

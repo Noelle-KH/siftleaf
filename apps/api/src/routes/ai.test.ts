@@ -253,5 +253,38 @@ describe("M4 BYOK AI API (AES-256-GCM masking, 422 guard, SSE, Map-Reduce, ledge
       payload: { imageBase64: "" },
     });
     expect(badOcrPage.statusCode).toBe(400);
+
+    // 5. GET /api/stats/ai-usage aggregates tokens for User A and isolates User B
+    const usageA = await app.inject({
+      method: "GET",
+      url: "/api/stats/ai-usage",
+      headers: { cookie: cookieA },
+    });
+    expect(usageA.statusCode).toBe(200);
+    const usageBodyA = usageA.json() as {
+      todayPromptTokens: number;
+      todayCompletionTokens: number;
+      totalPromptTokens: number;
+      totalCompletionTokens: number;
+      totalRequests: number;
+    };
+    expect(usageBodyA.totalRequests).toBeGreaterThanOrEqual(5);
+    expect(usageBodyA.totalPromptTokens).toBeGreaterThan(0);
+    expect(usageBodyA.todayPromptTokens).toBe(usageBodyA.totalPromptTokens);
+
+    const cookieB = await login("cb-usage", "sub-b-usage", "b-usage@example.com");
+    const usageB = await app.inject({
+      method: "GET",
+      url: "/api/stats/ai-usage",
+      headers: { cookie: cookieB },
+    });
+    expect(usageB.statusCode).toBe(200);
+    expect(usageB.json()).toMatchObject({
+      todayPromptTokens: 0,
+      todayCompletionTokens: 0,
+      totalPromptTokens: 0,
+      totalCompletionTokens: 0,
+      totalRequests: 0,
+    });
   });
 });

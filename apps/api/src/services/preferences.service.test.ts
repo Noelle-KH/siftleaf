@@ -85,4 +85,26 @@ describe("PreferencesService (multi-tenant isolated)", () => {
     expect(reloadedA.accentColor).toBe("amber");
     expect(reloadedA.theme).toBe("dark");
   });
+
+  it("persists presetAreas and presetTags with deduplication and tenant isolation", async () => {
+    const { service } = await setup();
+
+    const updatedA = await service.updatePreferences("user-a", {
+      presetAreas: ["Finance & Trading", "Engineering", "Finance & Trading"],
+      presetTags: ["quant", "deep-work", "quant"],
+    });
+
+    expect(updatedA.presetAreas).toEqual(["Finance & Trading", "Engineering"]);
+    expect(updatedA.presetTags).toEqual(["quant", "deep-work"]);
+
+    // Subsequent unrelated update preserves presetAreas & presetTags
+    const patchedA = await service.updatePreferences("user-a", { fontSize: 19 });
+    expect(patchedA.presetAreas).toEqual(["Finance & Trading", "Engineering"]);
+    expect(patchedA.presetTags).toEqual(["quant", "deep-work"]);
+
+    // User B remains isolated with empty presets
+    const prefsB = await service.getPreferences("user-b");
+    expect(prefsB.presetAreas).toEqual([]);
+    expect(prefsB.presetTags).toEqual([]);
+  });
 });

@@ -101,4 +101,85 @@ describe("LibraryView", () => {
     fireEvent.click(screen.getByRole("button", { name: "確認刪除" }));
     expect(onDeleteBook).toHaveBeenCalledWith("b2");
   });
+
+  it("filters books by format and tag chips, and supports inline metadata/tags editing", () => {
+    const onOpenBook = vi.fn();
+    const onChangeStatus = vi.fn();
+    const onEditBook = vi.fn();
+
+    render(
+      <LibraryView
+        books={SAMPLE_BOOKS}
+        onOpenBook={onOpenBook}
+        onChangeStatus={onChangeStatus}
+        onEditBook={onEditBook}
+      />,
+    );
+
+    // Switch to All tab so both PDF (quant) and EPUB (focus) are visible
+    fireEvent.click(screen.getByRole("tab", { name: /全部/ }));
+    expect(screen.getByText("Quantitative Trading")).toBeInTheDocument();
+    expect(screen.getByText("Deep Work")).toBeInTheDocument();
+
+    // Filter by format: EPUB
+    fireEvent.change(screen.getByLabelText("格式篩選"), { target: { value: "epub" } });
+    expect(screen.queryByText("Quantitative Trading")).not.toBeInTheDocument();
+    expect(screen.getByText("Deep Work")).toBeInTheDocument();
+
+    // Reset format filter to all, then filter by tag chip "#quant"
+    fireEvent.change(screen.getByLabelText("格式篩選"), { target: { value: "all" } });
+    fireEvent.click(screen.getByRole("button", { name: "#quant" }));
+    expect(screen.getByText("Quantitative Trading")).toBeInTheDocument();
+    expect(screen.queryByText("Deep Work")).not.toBeInTheDocument();
+
+    // Click inline edit on Quantitative Trading
+    fireEvent.click(screen.getByRole("button", { name: "編輯" }));
+    fireEvent.change(screen.getByLabelText("編輯書名"), {
+      target: { value: "Quantitative Trading (2nd Ed)" },
+    });
+    fireEvent.change(screen.getByLabelText("編輯作者"), {
+      target: { value: "Ernest P. Chan" },
+    });
+    fireEvent.change(screen.getByLabelText("編輯領域"), {
+      target: { value: "Quant Finance" },
+    });
+    fireEvent.change(screen.getByLabelText("編輯標籤"), {
+      target: { value: "quant, trading, backtest" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "儲存" }));
+    expect(onEditBook).toHaveBeenCalledWith("b1", {
+      title: "Quantitative Trading (2nd Ed)",
+      author: "Ernest P. Chan",
+      area: "Quant Finance",
+      tags: ["quant", "trading", "backtest"],
+    });
+  });
+
+  it("quick-picks preset Areas and Tags inside the inline book edit form", () => {
+    const onEditBook = vi.fn();
+
+    render(
+      <LibraryView
+        books={SAMPLE_BOOKS}
+        onOpenBook={vi.fn()}
+        onChangeStatus={vi.fn()}
+        onEditBook={onEditBook}
+        presetAreas={["Engineering", "Product"]}
+        presetTags={["strategy", "notes"]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "編輯" }));
+    fireEvent.click(screen.getByRole("button", { name: "套用領域 Product" }));
+    fireEvent.click(screen.getByRole("button", { name: "切換標籤 strategy" }));
+    fireEvent.click(screen.getByRole("button", { name: "儲存" }));
+
+    expect(onEditBook).toHaveBeenCalledWith("b1", {
+      title: "Quantitative Trading",
+      author: "Ernest Chan",
+      area: "Product",
+      tags: ["quant", "strategy"],
+    });
+  });
 });

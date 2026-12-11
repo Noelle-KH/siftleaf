@@ -56,4 +56,38 @@ describe("UploadBookModal", () => {
     fireEvent.click(dialogBackdrop);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("supports quick-picking preset Areas and Tags when uploading a book", () => {
+    const onClose = vi.fn();
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <UploadBookModal
+        isOpen
+        onClose={onClose}
+        onUpload={onUpload}
+        presetAreas={["Finance & Trading", "Engineering"]}
+        presetTags={["quant", "deep-work"]}
+      />,
+    );
+
+    const file = new File(["%PDF-1.7\ntest"], "Momentum.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("選擇 EPUB 或 PDF 檔案"), {
+      target: { files: [file] },
+    });
+
+    // Click preset Area chip & preset Tag chips
+    fireEvent.click(screen.getByRole("button", { name: "Finance & Trading" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ #quant" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ #deep-work" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "確認上傳" }));
+    expect(onUpload).toHaveBeenCalledWith({
+      file,
+      title: "Momentum",
+      author: "",
+      area: "Finance & Trading",
+      tags: ["quant", "deep-work"],
+    });
+  });
 });

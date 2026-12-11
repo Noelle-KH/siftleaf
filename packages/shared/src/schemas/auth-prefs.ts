@@ -44,6 +44,8 @@ export const UserPreferencesSchema = z.object({
   fontSize: z.number().int().min(16).max(22),
   lineHeight: z.number().min(1.6).max(2.0),
   highlightPalette: HighlightPaletteSchema,
+  presetAreas: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
+  presetTags: z.array(z.string().trim().min(1).max(60)).max(100).default([]),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
@@ -58,4 +60,6 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   fontSize: 18,
   lineHeight: 1.8,
   highlightPalette: DEFAULT_HIGHLIGHT_PALETTE.map((item) => ({ ...item })),
+  presetAreas: [],
+  presetTags: [],
 };
