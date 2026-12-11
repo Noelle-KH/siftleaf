@@ -101,11 +101,12 @@
 
 ## 5. Milestone 合併前檢查清單（Definition of Done）
 
-每個 Milestone（M0–M5）合併至 `main` 前必須全部勾選：
-- [ ] 對應需求之 TDD 測試案例（正常流＋邊界／異常流）全部撰寫並通過。
-- [ ] `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm test:coverage` 全數通過且達標。
-- [ ] 無任何硬編碼 API Key、測試用真實個人書籍檔案或未清理的 `console.log`。
-- [ ] 已更新 `CHANGELOG.md` 並於合併後建立對應 SemVer Tag。
+每個 Milestone（M0–M8+）在 **`feat/` 分支合併至 `main` 前**必須依序完成並全部勾選：
+- [ ] **自動化品質閘道全綠**：對應需求之 TDD 測試案例（正常流＋邊界／異常流）全部通過，且 `pnpm typecheck`、`pnpm lint`、`pnpm test:coverage`（達覆蓋率門檻）與 `pnpm test:e2e`（自動啟動前後端，涵蓋 Desktop 與 Mobile）皆全數通過。
+- [ ] **本機實測驗收（仍在 Feature 分支）**：涉及 UI／互動體驗變動時，先於功能分支啟動本機伺服器供使用者實測；任何手感問題或 Bug 直接在同分支補上 TDD 回歸測試並修正，確認驗收通過後再關閉伺服器。
+- [ ] **安全與整潔稽核**：無硬編碼 API Key、`.env`、測試用真實個人書籍檔案或未清理的 `console.log`。
+- [ ] **活文件與變更同步（同分支收尾）**：同步更新 `docs/01-PRD.md` AC 勾選狀態、`docs/04-TEST-PLAN.md` 里程碑狀態、`CHANGELOG.md`（`[Unreleased]` 或正式版號）與 `README.md`；確認 PRD／Design／SAD 維持活文件單一事實來源（不另開版本附錄小節）。
+- [ ] **合併與發版**：以 `--no-ff` 合併回 `main`（保留分支歷史）；若為正式發版則依第 3 節更新版號並建立 SemVer Tag 後推送。
 
 ---
 

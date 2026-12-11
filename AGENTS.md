@@ -11,6 +11,7 @@ Always consult the relevant PDLC document before designing or changing behavior:
 - **Architecture, DB Schema & REST API**: `docs/03-ARCHITECTURE.md`
 - **Test Strategy, Coverage Gates & Milestones (M0–M5)**: `docs/04-TEST-PLAN.md`
 - **Git Flow, Commits & Release Policy**: `docs/05-GIT-WORKFLOW.md`
+- **Living Document Rule**: keep `docs/01-PRD.md`, `docs/02-DESIGN-SPEC.md`, and `docs/03-ARCHITECTURE.md` as unified living SSOT specs—merge new requirements directly into their proper sections instead of appending version-tagged addenda; track version history in `CHANGELOG.md` and phased milestones in `docs/04-TEST-PLAN.md`.
 
 ## 2. Non-Negotiable TDD Rules
 
@@ -40,5 +41,9 @@ Always consult the relevant PDLC document before designing or changing behavior:
 ## 5. Git & Quality Gates
 
 - Use **GitHub Flow** (`feat/<scope>`, `fix/<scope>`, `docs/<scope>`, `refactor/<scope>`, `chore/<scope>`) and **Conventional Commits** (`<type>(<scope>): <subject>`).
-- Never commit red tests or broken builds. Before committing or reporting a task done, ensure `pnpm typecheck`, `pnpm lint`, and `pnpm test` pass.
-- Activate the `milestone-release` skill when closing out a Milestone (M0–M5 or `v1.0.0`) for DoD verification, `CHANGELOG.md` updates, merging to `main`, and SemVer tagging.
+- Never commit red tests or broken builds. Before committing, ensure `pnpm typecheck`, `pnpm lint`, and `pnpm test` pass.
+- **Milestone Pre-Merge Sequence** (complete on the feature branch _before_ merging into `main`):
+  1. Run all automated gates: `pnpm typecheck`, `pnpm lint`, `pnpm test:coverage`, and `pnpm test:e2e`.
+  2. Offer local dev server verification on the feature branch when UI/UX changes are involved; fix any findings with TDD regression tests on the same branch.
+  3. Sync living docs on the same branch (`docs/01-PRD.md` AC checkboxes, `docs/04-TEST-PLAN.md` milestone status, `CHANGELOG.md`, and `README.md` if applicable).
+  4. Merge `--no-ff` into `main`, then push (and cut a SemVer tag via `milestone-release` when releasing a version).
