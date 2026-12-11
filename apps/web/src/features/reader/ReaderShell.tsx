@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   DEFAULT_HIGHLIGHT_PALETTE,
   searchBookChapters,
@@ -125,6 +133,31 @@ function renderHighlightedText(
   );
 }
 
+const TOOLBAR_VIEWPORT_MARGIN = 12;
+const DEFAULT_TOOLBAR_WIDTH = 320;
+const DEFAULT_TOOLBAR_HEIGHT = 44;
+
+function computeClampedToolbarPos(
+  anchor: { left: number; right: number; top: number; bottom: number },
+  toolbarWidth = DEFAULT_TOOLBAR_WIDTH,
+  toolbarHeight = DEFAULT_TOOLBAR_HEIGHT,
+): { top: number; left: number } {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+  const centerX = (anchor.left + anchor.right) / 2;
+  const idealLeft = centerX - toolbarWidth / 2;
+  const maxLeft = Math.max(TOOLBAR_VIEWPORT_MARGIN, vw - toolbarWidth - TOOLBAR_VIEWPORT_MARGIN);
+  const left = Math.max(TOOLBAR_VIEWPORT_MARGIN, Math.min(maxLeft, Math.round(idealLeft)));
+
+  const aboveTop = anchor.top - toolbarHeight - 8;
+  const belowTop = anchor.bottom + 8;
+  const rawTop = aboveTop >= 64 ? aboveTop : belowTop;
+  const maxTop = Math.max(64, vh - toolbarHeight - TOOLBAR_VIEWPORT_MARGIN);
+  const top = Math.max(64, Math.min(maxTop, Math.round(rawTop)));
+
+  return { top, left };
+}
+
 export function ReaderShell({
   title,
   format,
@@ -161,10 +194,12 @@ export function ReaderShell({
     text: string;
     chapterTitle: string;
     location: string;
+    anchor: { left: number; right: number; top: number; bottom: number };
     top: number;
     left: number;
   } | null>(null);
 
+  const floatingToolbarRef = useRef<HTMLDivElement | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const scrollThrottleRef = useRef<number | null>(null);
   const lastReportedLocationRef = useRef<string | null>(null);
@@ -391,6 +426,17 @@ export function ReaderShell({
     }
   };
 
+  // Re-clamp floating HighlightToolbar using its actual measured width/height so it never overflows edges
+  useLayoutEffect(() => {
+    if (!floatingSelection || !floatingToolbarRef.current) return;
+    const width = floatingToolbarRef.current.offsetWidth || DEFAULT_TOOLBAR_WIDTH;
+    const height = floatingToolbarRef.current.offsetHeight || DEFAULT_TOOLBAR_HEIGHT;
+    const next = computeClampedToolbarPos(floatingSelection.anchor, width, height);
+    if (next.left !== floatingSelection.left || next.top !== floatingSelection.top) {
+      setFloatingSelection((prev) => (prev ? { ...prev, left: next.left, top: next.top } : null));
+    }
+  }, [floatingSelection]);
+
   const handleCanvasSelection = (chapterTitle: string, location: string) => {
     const sel = window.getSelection();
     const selectedText = sel?.toString().trim() ?? "";
@@ -399,17 +445,28 @@ export function ReaderShell({
       return;
     }
 
-    let top = 120;
-    let left = 240;
+    let anchor = { left: 240, right: 320, top: 168, bottom: 192 };
     if (sel && sel.rangeCount > 0) {
       const rect = sel.getRangeAt(0).getBoundingClientRect();
       if (rect.width > 0 || rect.height > 0) {
-        top = Math.max(64, rect.top - 48);
-        left = Math.max(16, rect.left);
+        anchor = {
+          left: rect.left,
+          right: rect.right || rect.left + rect.width,
+          top: rect.top,
+          bottom: rect.bottom || rect.top + rect.height,
+        };
       }
     }
 
-    setFloatingSelection({ text: selectedText, chapterTitle, location, top, left });
+    const pos = computeClampedToolbarPos(anchor);
+    setFloatingSelection({
+      text: selectedText,
+      chapterTitle,
+      location,
+      anchor,
+      top: pos.top,
+      left: pos.left,
+    });
   };
 
   const handlePickHighlightColor = (colorKey: HighlightColorKey) => {
@@ -851,12 +908,20 @@ export function ReaderShell({
                 cropMode,
                 onExitCropMode: () => setCropMode(false),
                 onTextSelection: ({ pageNumber, text, top, left }) => {
+                  const anchor = {
+                    left,
+                    right: left + 80,
+                    top: top + 48,
+                    bottom: top + 72,
+                  };
+                  const pos = computeClampedToolbarPos(anchor);
                   setFloatingSelection({
                     text,
                     chapterTitle: `第 ${pageNumber} 頁`,
                     location: `page:${pageNumber}`,
-                    top,
-                    left,
+                    anchor,
+                    top: pos.top,
+                    left: pos.left,
                   });
                 },
               })
@@ -1028,6 +1093,7 @@ export function ReaderShell({
 
       {floatingSelection && (
         <div
+          ref={floatingToolbarRef}
           data-testid="floating-highlight-toolbar"
           className="fixed z-40 shadow-sm"
           style={{ top: `${floatingSelection.top}px`, left: `${floatingSelection.left}px` }}

@@ -253,4 +253,36 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     );
     expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2");
   });
+
+  it("clamps floating HighlightToolbar within viewport bounds when selecting text near the right edge", () => {
+    Object.defineProperty(window, "innerWidth", { value: 1024, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
+
+    render(<ReaderShell title="Deep Work" format="epub" chapters={SAMPLE_CHAPTERS} />);
+
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      toString: () => "e taking.",
+      rangeCount: 1,
+      getRangeAt: () => ({
+        getBoundingClientRect: () => ({
+          left: 960,
+          right: 1010,
+          top: 200,
+          bottom: 220,
+          width: 50,
+          height: 20,
+        }),
+      }),
+      removeAllRanges: vi.fn(),
+    } as unknown as Selection);
+
+    fireEvent.mouseUp(screen.getByTestId("chapter-article-ch1"));
+    const floating = screen.getByTestId("floating-highlight-toolbar");
+    const parsedLeft = Number.parseFloat(floating.style.left);
+    // Must shift left from 960 so a ~320px toolbar does not overflow the 1024px viewport
+    expect(parsedLeft).toBeLessThanOrEqual(1024 - 300);
+    expect(parsedLeft).toBeGreaterThanOrEqual(12);
+
+    vi.restoreAllMocks();
+  });
 });

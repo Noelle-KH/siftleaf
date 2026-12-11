@@ -31,14 +31,14 @@ export function HighlightToolbar({
     <div
       role="toolbar"
       aria-label="劃線與 AI 工具列"
-      className="flex flex-col gap-1.5 px-2.5 py-1.5 border"
+      className="flex flex-col gap-1.5 px-2.5 py-1.5 border w-max max-w-[calc(100vw-24px)]"
       style={{
         backgroundColor: "var(--bg-elevated)",
         borderColor: "var(--border-strong)",
         borderRadius: "var(--radius-md)",
       }}
     >
-      <div className="inline-flex items-center gap-1.5">
+      <div className="inline-flex items-center gap-1.5 flex-nowrap">
         {ordered.map((item) => (
           <button
             key={item.key}
@@ -46,7 +46,7 @@ export function HighlightToolbar({
             title={item.label}
             aria-label={item.label}
             onClick={() => onSelectColor(item.key)}
-            className="w-5 h-5 rounded-full border cursor-pointer"
+            className="w-5 h-5 rounded-full border shrink-0 cursor-pointer"
             style={{
               backgroundColor: `var(--hl-${item.key}-edge)`,
               borderColor: "var(--border-subtle)",
@@ -55,7 +55,7 @@ export function HighlightToolbar({
         ))}
 
         <span
-          className="w-px h-4 mx-1"
+          className="w-px h-4 mx-1 shrink-0"
           style={{ backgroundColor: "var(--border-subtle)" }}
           aria-hidden="true"
         />
@@ -63,7 +63,7 @@ export function HighlightToolbar({
         <button
           type="button"
           onClick={() => onAskAi("explain", selectedText)}
-          className="px-2 py-0.5 text-xs font-medium cursor-pointer"
+          className="px-2 py-0.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
           style={{
             color: "var(--accent-primary)",
             borderRadius: "var(--radius-sm)",
@@ -75,7 +75,7 @@ export function HighlightToolbar({
         <button
           type="button"
           onClick={() => onAskAi("translate", selectedText)}
-          className="px-2 py-0.5 text-xs font-medium cursor-pointer"
+          className="px-2 py-0.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
           style={{
             color: "var(--text-primary)",
             borderRadius: "var(--radius-sm)",
@@ -87,7 +87,7 @@ export function HighlightToolbar({
         <button
           type="button"
           onClick={() => setAskOpen((v) => !v)}
-          className="px-2 py-0.5 text-xs font-medium cursor-pointer"
+          className="px-2 py-0.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
           style={{
             color: askOpen ? "var(--accent-primary)" : "var(--text-primary)",
             backgroundColor: askOpen ? "var(--accent-subtle)" : "transparent",
@@ -121,7 +121,7 @@ export function HighlightToolbar({
           />
           <button
             type="submit"
-            className="px-2.5 py-1 text-xs font-medium cursor-pointer"
+            className="px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             style={{
               backgroundColor: "var(--accent-primary)",
               color: "var(--accent-contrast)",
