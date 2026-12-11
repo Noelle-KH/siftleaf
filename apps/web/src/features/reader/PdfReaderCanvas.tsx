@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
 import { normalizeCropRect, type BookChapterContent, type Rect2D } from "@siftleaf/shared";
 import { apiUrl } from "../../lib/api";
@@ -156,6 +163,13 @@ export async function convertPdfToTextChapters(
   return { chapters };
 }
 
+export interface PdfTextSelectionPayload {
+  pageNumber: number;
+  text: string;
+  top: number;
+  left: number;
+}
+
 export interface PdfReaderCanvasProps {
   fileUrl: string;
   readingMode: "paginated" | "scrolled";
@@ -169,6 +183,7 @@ export interface PdfReaderCanvasProps {
   }) => void;
   onPageChange?: (page: number, totalPages: number) => void;
   onCaptureCrop?: (payload: { page: number; blob: Blob; cropRect: Rect2D }) => void;
+  onTextSelection?: (payload: PdfTextSelectionPayload) => void;
 }
 
 interface TextSpanItem {
@@ -186,6 +201,7 @@ interface PdfPageCanvasProps {
   estimatedWidth?: number;
   estimatedHeight?: number;
   onCaptureCrop?: (payload: { page: number; blob: Blob; cropRect: Rect2D }) => void;
+  onTextSelection?: (payload: PdfTextSelectionPayload) => void;
 }
 
 function PdfPageCanvas({
@@ -196,6 +212,7 @@ function PdfPageCanvas({
   estimatedWidth,
   estimatedHeight,
   onCaptureCrop,
+  onTextSelection,
 }: PdfPageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [textSpans, setTextSpans] = useState<TextSpanItem[]>([]);
@@ -341,6 +358,22 @@ function PdfPageCanvas({
           data-testid={`pdf-text-layer-${pageNumber}`}
           className="absolute inset-0 overflow-hidden"
           style={{ pointerEvents: "auto" }}
+          onMouseUp={() => {
+            if (!onTextSelection) return;
+            const sel = window.getSelection();
+            const text = sel?.toString().trim() ?? "";
+            if (!text) return;
+            let top = 120;
+            let left = 240;
+            if (sel && sel.rangeCount > 0) {
+              const rect = sel.getRangeAt(0).getBoundingClientRect();
+              if (rect.width > 0 || rect.height > 0) {
+                top = Math.max(64, rect.top - 48);
+                left = Math.max(16, rect.left);
+              }
+            }
+            onTextSelection({ pageNumber, text, top, left });
+          }}
         >
           {textSpans.map((span, idx) => (
             <span
@@ -387,10 +420,13 @@ export function PdfReaderCanvas({
   onDocumentLoaded,
   onPageChange,
   onCaptureCrop,
+  onTextSelection,
 }: PdfReaderCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(initialPage);
+  const [pageInput, setPageInput] = useState(String(initialPage));
   const [maxScrolledPage, setMaxScrolledPage] = useState(() => Math.max(20, initialPage + 10));
   const [hasTextLayer, setHasTextLayer] = useState<boolean>(true);
   const [basePageSize, setBasePageSize] = useState<{ width: number; height: number } | null>(null);
@@ -550,6 +586,10 @@ export function PdfReaderCanvas({
     };
   }, [fileUrl, onDocumentLoaded]);
 
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
   if (loading) {
     return (
       <div
@@ -586,8 +626,41 @@ export function PdfReaderCanvas({
         )
       : [currentPage];
 
+  const handleJumpSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(pageInput, 10);
+    if (!Number.isFinite(parsed) || numPages <= 0) return;
+    const target = Math.max(1, Math.min(numPages, parsed));
+    setCurrentPage(target);
+    setPageInput(String(target));
+    if (target + 10 > maxScrolledPage) {
+      setMaxScrolledPage(target + 10);
+    }
+    onPageChange?.(target, numPages);
+    if (readingMode === "scrolled") {
+      window.setTimeout(() => {
+        const el = document.getElementById(`pdf-page-anchor-${target}`);
+        if (typeof el?.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 30);
+    }
+  };
+
+  const handleFitWidth = () => {
+    if (!containerRef.current || !basePageSize || basePageSize.width <= 0) return;
+    const available = Math.max(240, containerRef.current.clientWidth - 30);
+    const raw = available / basePageSize.width;
+    const next = Math.max(0.6, Math.min(2.5, Math.round(raw * 20) / 20));
+    setScale(next);
+  };
+
   return (
-    <div data-testid="pdf-reader-canvas" className="flex flex-col items-center gap-4 w-full">
+    <div
+      ref={containerRef}
+      data-testid="pdf-reader-canvas"
+      className="flex flex-col items-center gap-4 w-full"
+    >
       <div
         className="flex flex-wrap items-center justify-between gap-3 w-full px-3 py-2 border text-xs"
         style={{
@@ -605,7 +678,40 @@ export function PdfReaderCanvas({
               ? "· 掃描圖片版（按 S 框選截圖後可一鍵 AI OCR 轉文字）"
               : ""}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <form onSubmit={handleJumpSubmit} className="inline-flex items-center gap-1">
+            <input
+              type="number"
+              aria-label="跳轉頁碼"
+              min={1}
+              max={Math.max(1, numPages)}
+              value={pageInput}
+              onChange={(e) => setPageInput(e.target.value)}
+              className="w-14 px-1.5 py-0.5 text-center border"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: "var(--bg-subtle)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            />
+            <span style={{ color: "var(--text-muted)" }}>/ {numPages}</span>
+            <button
+              type="submit"
+              className="px-2 py-0.5 border cursor-pointer"
+              style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+            >
+              跳轉
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={handleFitWidth}
+            className="px-2 py-0.5 border cursor-pointer"
+            style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+          >
+            符合寬度
+          </button>
           <button
             type="button"
             onClick={() => setScale((s) => Math.max(0.6, Number((s - 0.2).toFixed(2))))}
@@ -640,6 +746,7 @@ export function PdfReaderCanvas({
             estimatedWidth={basePageSize ? Math.round(basePageSize.width * scale) : undefined}
             estimatedHeight={basePageSize ? Math.round(basePageSize.height * scale) : undefined}
             onCaptureCrop={onCaptureCrop}
+            onTextSelection={onTextSelection}
           />
         ))}
       </div>

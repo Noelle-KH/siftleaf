@@ -54,10 +54,17 @@ export function findTextQuoteMatch(
   return { start: bestStart, end: bestStart + quote.length };
 }
 
+export type ChapterBlock =
+  | { type: "heading"; level: 1 | 2 | 3; text: string }
+  | { type: "paragraph"; text: string }
+  | { type: "blockquote"; text: string }
+  | { type: "list"; ordered: boolean; items: string[] };
+
 export interface BookChapterContent {
   id: string;
   title: string;
   text: string;
+  blocks?: readonly ChapterBlock[];
 }
 
 export interface ChapterSearchHit {

@@ -50,16 +50,24 @@ export interface ReaderShellProps {
   onTogglePdfTextView?: () => void;
   onProgressChange?: (progressPercent: number, lastLocation: string) => void;
   onSelectChapter?: (chapterId: string) => void;
+  jumpToChapter?: { id: string; seq: number } | null;
   onCreateHighlight?: (payload: {
     colorKey: HighlightColorKey;
     textQuote: string;
     chapterTitle: string;
+    location: string;
   }) => void;
   onAskAi?: (mode: "explain" | "translate" | "ask", text: string) => void;
   renderCustomCanvas?: (ctx: {
     readingMode: ReadingMode;
     cropMode: boolean;
     onExitCropMode: () => void;
+    onTextSelection: (payload: {
+      pageNumber: number;
+      text: string;
+      top: number;
+      left: number;
+    }) => void;
   }) => ReactNode;
   rightPanel?: ReactNode;
 }
@@ -127,6 +135,7 @@ export function ReaderShell({
   onTogglePdfTextView,
   onProgressChange,
   onSelectChapter,
+  jumpToChapter = null,
   onCreateHighlight,
   onAskAi,
   renderCustomCanvas,
@@ -144,6 +153,7 @@ export function ReaderShell({
   const [floatingSelection, setFloatingSelection] = useState<{
     text: string;
     chapterTitle: string;
+    location: string;
     top: number;
     left: number;
   } | null>(null);
@@ -277,19 +287,32 @@ export function ReaderShell({
     [chapters, searchQuery],
   );
 
-  const handleSelectChapterById = (chapterId: string) => {
-    const idx = chapters.findIndex((c) => c.id === chapterId);
-    if (idx !== -1) {
-      updateChapterIndex(idx);
-      onSelectChapter?.(chapterId);
-      if (readingMode === "scrolled") {
-        const el = document.getElementById(`chapter-${chapterId}`);
-        el?.scrollIntoView({ behavior: "smooth", block: "start" });
-      } else if (typeof mainScrollRef.current?.scrollTo === "function") {
-        mainScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+  const handleSelectChapterById = useCallback(
+    (chapterId: string) => {
+      const idx = chapters.findIndex((c) => c.id === chapterId);
+      if (idx !== -1) {
+        updateChapterIndex(idx);
+        onSelectChapter?.(chapterId);
+        if (readingMode === "scrolled") {
+          const el = document.getElementById(`chapter-${chapterId}`);
+          if (typeof el?.scrollIntoView === "function") {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        } else if (typeof mainScrollRef.current?.scrollTo === "function") {
+          mainScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+        }
       }
-    }
-  };
+    },
+    [chapters, onSelectChapter, readingMode, updateChapterIndex],
+  );
+
+  // External jump request (e.g. clicking a note card in the right sidebar)
+  const lastJumpSeqRef = useRef<number>(0);
+  useEffect(() => {
+    if (!jumpToChapter || jumpToChapter.seq === lastJumpSeqRef.current) return;
+    lastJumpSeqRef.current = jumpToChapter.seq;
+    handleSelectChapterById(jumpToChapter.id);
+  }, [jumpToChapter, handleSelectChapterById]);
 
   const handleMainScroll = () => {
     if (readingMode !== "scrolled" || !onProgressChange || !mainScrollRef.current) return;
@@ -357,7 +380,7 @@ export function ReaderShell({
     }
   };
 
-  const handleCanvasSelection = (chapterTitle: string) => {
+  const handleCanvasSelection = (chapterTitle: string, location: string) => {
     const sel = window.getSelection();
     const selectedText = sel?.toString().trim() ?? "";
     if (!selectedText) {
@@ -375,7 +398,7 @@ export function ReaderShell({
       }
     }
 
-    setFloatingSelection({ text: selectedText, chapterTitle, top, left });
+    setFloatingSelection({ text: selectedText, chapterTitle, location, top, left });
   };
 
   const handlePickHighlightColor = (colorKey: HighlightColorKey) => {
@@ -384,6 +407,7 @@ export function ReaderShell({
       colorKey,
       textQuote: floatingSelection.text,
       chapterTitle: floatingSelection.chapterTitle,
+      location: floatingSelection.location,
     });
     window.getSelection()?.removeAllRanges();
     setFloatingSelection(null);
@@ -701,12 +725,25 @@ export function ReaderShell({
         </>
       )}
 
-      {/* Independent Scrollable 3-Column Area */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
+      {/* Independent Scrollable 3-Column Area (Overlay Drawers on Mobile < 768px) */}
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+        {(leftOpen || rightOpen) && (
+          <div
+            data-testid="mobile-sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => {
+              setLeftOpen(false);
+              setRightOpen(false);
+            }}
+            className="absolute inset-0 z-30 md:hidden"
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}
+          />
+        )}
+
         {leftOpen && (
           <aside
             data-testid="left-sidebar"
-            className="w-72 shrink-0 h-full border-r p-4 space-y-4 overflow-y-auto"
+            className="absolute inset-y-0 left-0 z-40 w-72 max-w-[85vw] md:static md:z-auto md:max-w-none shrink-0 h-full border-r p-4 space-y-4 overflow-y-auto shadow-lg md:shadow-none"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
@@ -791,6 +828,15 @@ export function ReaderShell({
                 readingMode,
                 cropMode,
                 onExitCropMode: () => setCropMode(false),
+                onTextSelection: ({ pageNumber, text, top, left }) => {
+                  setFloatingSelection({
+                    text,
+                    chapterTitle: `第 ${pageNumber} 頁`,
+                    location: `page:${pageNumber}`,
+                    top,
+                    left,
+                  });
+                },
               })
             ) : (
               <>
@@ -800,13 +846,16 @@ export function ReaderShell({
                       .split(/\n{2,}/)
                       .map((p) => p.trim())
                       .filter(Boolean);
+                    const chapterLocation = ch.id.startsWith("pdf-text-")
+                      ? `pdf-text:${ch.id.replace("pdf-text-", "")}`
+                      : `chapter:${ch.id}`;
                     return (
                       <article
                         key={ch.id}
                         id={`chapter-${ch.id}`}
                         data-testid={`chapter-article-${ch.id}`}
-                        onMouseUp={() => handleCanvasSelection(ch.title)}
-                        onTouchEnd={() => handleCanvasSelection(ch.title)}
+                        onMouseUp={() => handleCanvasSelection(ch.title, chapterLocation)}
+                        onTouchEnd={() => handleCanvasSelection(ch.title, chapterLocation)}
                       >
                         <h1
                           data-testid={ch.id === activeChapter?.id ? "active-chapter" : undefined}
@@ -816,11 +865,62 @@ export function ReaderShell({
                           {ch.title}
                         </h1>
                         <div className="space-y-5">
-                          {(paragraphs.length > 0 ? paragraphs : [ch.text]).map((para, pIdx) => (
-                            <p key={pIdx} className="tracking-[0.02em] break-words">
-                              {renderHighlightedText(para, highlights)}
-                            </p>
-                          ))}
+                          {ch.blocks && ch.blocks.length > 0
+                            ? ch.blocks.map((block, bIdx) => {
+                                if (block.type === "heading") {
+                                  if (block.level === 2) {
+                                    return (
+                                      <h2 key={bIdx} className="text-lg font-semibold mt-7 mb-2">
+                                        {renderHighlightedText(block.text, highlights)}
+                                      </h2>
+                                    );
+                                  }
+                                  return (
+                                    <h3 key={bIdx} className="text-base font-semibold mt-5 mb-1">
+                                      {renderHighlightedText(block.text, highlights)}
+                                    </h3>
+                                  );
+                                }
+                                if (block.type === "blockquote") {
+                                  return (
+                                    <blockquote
+                                      key={bIdx}
+                                      className="pl-4 py-1 border-l-3 italic"
+                                      style={{
+                                        borderColor: "var(--accent-primary)",
+                                        color: "var(--text-secondary)",
+                                      }}
+                                    >
+                                      {renderHighlightedText(block.text, highlights)}
+                                    </blockquote>
+                                  );
+                                }
+                                if (block.type === "list") {
+                                  const ListTag = block.ordered ? "ol" : "ul";
+                                  return (
+                                    <ListTag
+                                      key={bIdx}
+                                      className={`pl-6 space-y-1.5 ${block.ordered ? "list-decimal" : "list-disc"}`}
+                                    >
+                                      {block.items.map((item, iIdx) => (
+                                        <li key={iIdx} className="break-words">
+                                          {renderHighlightedText(item, highlights)}
+                                        </li>
+                                      ))}
+                                    </ListTag>
+                                  );
+                                }
+                                return (
+                                  <p key={bIdx} className="tracking-[0.02em] break-words">
+                                    {renderHighlightedText(block.text, highlights)}
+                                  </p>
+                                );
+                              })
+                            : (paragraphs.length > 0 ? paragraphs : [ch.text]).map((para, pIdx) => (
+                                <p key={pIdx} className="tracking-[0.02em] break-words">
+                                  {renderHighlightedText(para, highlights)}
+                                </p>
+                              ))}
                         </div>
                       </article>
                     );
@@ -873,7 +973,7 @@ export function ReaderShell({
         {rightOpen && (
           <aside
             data-testid="right-sidebar"
-            className="w-90 shrink-0 h-full border-l p-4 overflow-y-auto"
+            className="absolute inset-y-0 right-0 z-40 w-90 max-w-[88vw] md:static md:z-auto md:max-w-none shrink-0 h-full border-l p-4 overflow-y-auto shadow-lg md:shadow-none"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",

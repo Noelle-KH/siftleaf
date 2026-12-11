@@ -108,6 +108,7 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
       colorKey: "yellow",
       textQuote: "uninterrupted focus blocks",
       chapterTitle: "Chapter 1: Focus",
+      location: "chapter:ch1",
     });
 
     vi.restoreAllMocks();
@@ -204,5 +205,52 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     expect(screen.getByRole("dialog", { name: /快捷鍵速查表/i })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: /快捷鍵速查表/i })).not.toBeInTheDocument();
+  });
+
+  it("renders structured semantic EPUB blocks, mobile drawer backdrop, and handles jumpToChapterId", () => {
+    const richChapters = [
+      {
+        id: "ch1",
+        title: "Chapter 1",
+        text: "Subheading\n\nBody paragraph.\n\nQuoted wisdom\n\nItem 1",
+        blocks: [
+          { type: "heading" as const, level: 2 as const, text: "Subheading" },
+          { type: "paragraph" as const, text: "Body paragraph." },
+          { type: "blockquote" as const, text: "Quoted wisdom" },
+          { type: "list" as const, ordered: false, items: ["Item 1", "Item 2"] },
+        ],
+      },
+      {
+        id: "ch2",
+        title: "Chapter 2",
+        text: "Second chapter content.",
+      },
+    ];
+
+    const { rerender } = render(
+      <ReaderShell title="Rich EPUB" format="epub" chapters={richChapters} />,
+    );
+
+    expect(screen.getByRole("heading", { level: 2, name: "Subheading" })).toBeInTheDocument();
+    expect(screen.getByText("Quoted wisdom").closest("blockquote")).toBeInTheDocument();
+    expect(screen.getByText("Item 1").closest("li")).toBeInTheDocument();
+
+    // Open left sidebar -> mobile backdrop appears and clicking it closes sidebars
+    fireEvent.keyDown(window, { key: "[" });
+    const backdrop = screen.getByTestId("mobile-sidebar-backdrop");
+    expect(backdrop).toBeInTheDocument();
+    fireEvent.click(backdrop);
+    expect(screen.queryByTestId("left-sidebar")).not.toBeInTheDocument();
+
+    // External jumpToChapterId switches directly to Chapter 2
+    rerender(
+      <ReaderShell
+        title="Rich EPUB"
+        format="epub"
+        chapters={richChapters}
+        jumpToChapter={{ id: "ch2", seq: 1 }}
+      />,
+    );
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2");
   });
 });
