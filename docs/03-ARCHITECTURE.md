@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |---|---|
 | **產品名稱** | **Siftleaf** |
-| **文件版本** | v1.0（Draft — 待評審） |
+| **文件版本** | v1.3 |
 | **核心技術棧** | TypeScript (Strict) / React / Node.js / SQLite (libSQL + Drizzle ORM) |
 | **部署架構** | 輕量雲端託管（Cloudflare Pages + Render + Turso + Cloudflare R2，個人階段可 \$0/月運行） |
 | **開發模式** | 嚴格 TDD（Hexagonal / Ports & Adapters 可測試架構） |
@@ -64,7 +64,7 @@ flowchart TB
 |---|---|---|
 | **Monorepo** | `pnpm` Workspaces | 安裝快速、嚴格依賴隔離，清楚劃分 `apps/web`、`apps/api`、`packages/shared`。 |
 | **前端框架** | React 19 + Vite + TypeScript + Tailwind CSS v4 | 啟動與 HMR 極快，CSS Variables 直接映射 [02-DESIGN-SPEC.md](file:///c:/Document/Program/Reader/docs/02-DESIGN-SPEC.md) 的 Theme & Accent Tokens；搭配 React Router 與 TanStack Query 管理伺服器狀態。 |
-| **EPUB 閱讀引擎** | `foliate-js`（封裝於 `EpubReaderAdapter`） | 原生支援分頁／連續捲動切換、TOC、EPUB CFI 與書內全文搜尋，無 jQuery 遺留依賴；搭配 `TextQuoteSelector`（前後文錨點）做 CFI 偏移 fallback。 |
+| **EPUB 閱讀引擎** | `jszip` OPF/Spine 解析器 + 結構化語意渲染（`epubParser.ts`） | 零額外 DOM/jQuery 依賴，支援分頁／連續捲動切換、TOC 與全文搜尋；章節解析保留 `text`（供搜尋、AI 摘要與劃線匹配）並產出安全語意區塊 `blocks`（`heading` / `paragraph` / `blockquote` / `list`，不使用 `dangerouslySetInnerHTML`，從根源杜絕 XSS），搭配 `TextQuoteSelector` 做定位回退。 |
 | **PDF 閱讀引擎** | `pdfjs-dist`（Mozilla PDF.js） | 業界標準；原生支援電子版 TextLayer 選字與掃描版 Canvas 渲染、HTTP Range Request 串流載入；框選截圖以歸一化座標 `[0..1]` 儲存並於 Canvas 裁切高解析度 PNG 上傳。 |
 | **後端框架** | Node.js 22 + **Fastify** + TypeScript | 原生支援 Schema 驗證與 SSE Streaming；內建 `fastify.inject()` 可在 TDD 整合測試中直接測試完整 HTTP 生命週期，無須綁定真實 Port。 |
 | **資料庫與 ORM** | **SQLite**（`@libsql/client` + **Drizzle ORM**） | 100% SQLite 語法；本地開發用本地 `.db` 檔、TDD 測試用 `:memory:`、雲端部署直連 **Turso（libSQL）**，零維運且與本地行為完全一致。 |
@@ -98,7 +98,7 @@ erDiagram
 |---|---|---|
 | `users` | `id` (PK), `google_sub` (UNIQUE), `email`, `name`, `avatar_url`, `plan_tier` (`'free' \| 'pro'`), `created_at` | 對應 `FR-01`，預留 `plan_tier` 供未來商業化擴充。 |
 | `sessions` | `id` (PK, hashed token), `user_id` (FK), `expires_at`, `created_at` | HttpOnly Cookie 對應之伺服器端 Session，支援主動登出撤銷。 |
-| `user_preferences` | `user_id` (PK/FK), `theme` (`'light'\|'dark'\|'sepia'`), `accent_color` (`'blue'\|'amber'\|'sage'\|'mono'`), `font_family`, `font_size`, `line_height`, `highlight_palette_json`, `updated_at` | 儲存外觀、字體與自訂 5 色語意螢光筆名稱／順序（`FR-04`, `FR-07`）。 |
+| `user_preferences` | `user_id` (PK/FK), `theme` (`'light'\|'dark'\|'sepia'`), `accent_color` (`'blue'\|'amber'\|'sage'\|'mono'`), `font_family`, `reading_mode` (`'paginated'\|'scrolled'`), `font_size` (`16–22`), `line_height` (`1.6–2.0`), `highlight_palette_json`, `updated_at` | 儲存外觀、字體、預設閱讀模式、字級行距與自訂 5 色語意螢光筆名稱／順序（`FR-04`, `FR-07`）；前端 `AppearanceProvider` 同步映射至 `--reader-font-size`、`--reader-line-height` CSS Variables。 |
 | `user_ai_configs` | `id` (PK), `user_id` (FK), `provider`, `base_url`, `model`, `encrypted_api_key`, `iv`, `auth_tag`, `is_active`, `created_at` | BYOK API Key 採 AES-256-GCM 加密儲存（`FR-01`, `FR-08`）。 |
 | `ai_usage_ledger` | `id` (PK), `user_id` (FK), `billing_source` (`'byok'\|'platform_quota'`), `provider`, `model`, `feature`, `prompt_tokens`, `completion_tokens`, `created_at` | 記錄 Token 消耗，MVP 供使用者檢視 BYOK 用量，未來直接銜接商業化配額計費。 |
 | `books` | `id` (PK), `user_id` (FK), `title`, `author`, `format` (`'epub'\|'pdf'`), `status` (`'inbox'\|'later'\|'archive'`), `area`, `storage_key`, `cover_key`, `file_size_bytes`, `total_pages`, `progress_percent`, `last_location`, `summary_markdown`, `last_read_at`, `created_at` | 索引 `(user_id, status, last_read_at DESC)`；`area` 預設對應 Obsidian 領域名稱如 `Finance & Trading`。 |
@@ -119,12 +119,15 @@ erDiagram
 ### 5.2 檔案上傳與 PDF Range 串流機制
 - **上傳限制**：後端驗證 MIME Type 與 Magic Bytes（EPUB 為 ZIP `PK..` 含 `mimetype`；PDF 為 `%PDF-`）且單檔 `≤ 100MB`，避免惡意檔案或超限檔案。
 - **受保護檔案存取**：前端不直接存取公開 R2 URL，而是請求 `GET /api/books/:id/file`（驗證 `user_id` 後，由後端轉發 `Range` Header 串流 R2 物件，或核發短效 5 分鐘 Presigned URL）。PDF.js 自動利用 `Accept-Ranges: bytes` 僅拉取當前閱讀頁所需之位元組區塊。
-- **PDF 區域截圖流**：使用者在前端 Canvas 拖曳框選區域 → 前端於高 DPI 離屏 Canvas 裁切出 PNG Blob → `POST /api/books/:id/annotations/crop`（`multipart/form-data`，附帶 `page`, `cropRect`, `colorKey`, `noteMarkdown`）→ 後端存至 R2 `users/{userId}/crops/{annotationId}.png` 並寫入 `annotations`。
+- **PDF 區域截圖與劃線定位**：
+  - 使用者在前端 Canvas 拖曳框選區域 → 前端於高 DPI 離屏 Canvas 裁切出 PNG Blob → `POST /api/books/:id/annotations/crop`（`multipart/form-data`，附帶 `page`, `cropRect`, `colorKey`, `noteMarkdown`）→ 後端存至 R2 `users/{userId}/crops/{annotationId}.png` 並寫入 `annotations`。
+  - 文字劃線統一記錄真實位置（EPUB／文字模式為 `chapter:<chapterId>`、電子版 PDF 文字層選字為 `page:<pageNum>`），點擊側欄筆記卡片時依 `location` 精準跳轉回對應章節或 PDF 頁碼。
 
 ### 5.3 AI 閱讀輔助引擎（BYOK + 商業化配額抽象）
 - **統一介面 `AiProviderPort`**：
-  - `streamChat(messages, config): AsyncIterable<string>`（供選段即時解釋／翻譯／提問使用，透過 **SSE** 即時回傳前端）
-  - `completeJson<T>(prompt, schema, config): Promise<T>`（供原子卡片批次拆解與結構化筆記生成使用，透過 Zod 嚴格驗證輸出結構）
+  - `streamChat(messages, config): AsyncIterable<string>`（供選段即時解釋／翻譯／提問與摘要使用；後端 `apps/api/src/routes/ai.ts` 採真實 HTTP Chunked **SSE 串流**逐段推送，前端以 `ReadableStream` + `TextDecoder` 即時渲染，不緩衝至結束才回傳）
+  - `completeJson<T>(prompt, schema, config): Promise<T>`（供原子卡片批次拆解與結構化筆記生成使用，透過 Zod 嚴格驗證輸出結構，結果直接驅動 `ObsidianExportModal` 形態 B 預覽與匯出）
+  - `ocrImage(imageBuffer, mimeType, config): Promise<string>`（供 PDF 截圖 OCR 與整份圖片 PDF 轉文字使用）
 - **長書摘要 Map-Reduce 管線**：
   1. 依章節切分文字並計算預估 Token 數（超過單次上下文上限則自動分段）。
   2. **Map**：逐章節生成結構化重點（可快取於伺服器避免重複花費 BYOK Token）。
@@ -161,6 +164,7 @@ erDiagram
 | | `POST /api/ai/assist` (SSE) | 選段即時解釋／翻譯／提問（Streaming） |
 | | `POST /api/ai/summarize` (SSE) | 章節摘要／全書摘要（Map-Reduce） |
 | | `POST /api/ai/synthesize` | 整合全書劃線與心得為結構化筆記，或拆解為原子卡片 JSON 草稿 |
+| | `POST /api/ai/ocr` / `POST /api/ai/ocr-page` | 對 PDF 截圖筆記或單頁圖片執行 Vision AI OCR 文字辨識 |
 | **Obsidian Export** | `GET /api/export-templates` / `POST` / `PATCH /:id` / `DELETE /:id` | CRUD 自訂匯出模板 |
 | | `POST /api/books/:id/export` | 依所選形態（A 整書 / B 原子卡片）回傳 `.md` 或含圖片相對路徑的 `.zip` |
 

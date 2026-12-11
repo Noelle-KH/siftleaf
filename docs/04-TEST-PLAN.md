@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |---|---|
 | **產品名稱** | **Siftleaf** |
-| **文件版本** | v1.0（Draft — 待評審） |
+| **文件版本** | v1.3 |
 | **開發紀律** | 嚴格 **TDD（Red → Green → Refactor）** |
 | **測試工具鏈** | Vitest + React Testing Library + Fastify `inject()` + SQLite `:memory:` + Playwright |
 
@@ -66,16 +66,19 @@
 
 ---
 
-## 5. TDD 開發里程碑規劃（文件全面簽核後執行）
+## 5. TDD 開發里程碑規劃
 
-| Milestone | 交付目標 | 核心 TDD 驗證標準 |
-|---|---|---|
-| **M0：專案腳手架與設計系統基礎** | Monorepo（`pnpm`）、TypeScript Strict、Vitest、Drizzle SQLite、Fastify、React + Tailwind v4（完整匯入 Light/Dark/Sepia 與 4 色 Accent CSS Tokens） | `pnpm typecheck && pnpm test` 綠燈；`GET /api/health` 整合測試通過 |
-| **M1：認證、多租戶與個人偏好** | Google OAuth 2.0 + Session、Tenant Guard、外觀主題／4 色強調色／5 色語意螢光筆設定 | 跨租戶越權防護測試全綠；外觀與螢光筆設定持久化測試通過 |
-| **M2：書庫管理、串流與閱讀統計** | EPUB/PDF 上傳驗證、Inbox/Later/Archive、分類與標籤、HTTP Range 串流、進度與閱讀時長統計 | 100MB/Magic Bytes 驗證、`206 Partial Content` 串流與統計彙總測試全綠 |
-| **M3：EPUB / PDF 閱讀器與極致專注介面** | 預設極致專注外殼、`foliate-js` EPUB（分頁/捲動/TOC/全文搜尋）、PDF.js 虛擬化渲染＋框選區域截圖、桌面鍵盤快捷鍵與 Mobile RWD Bottom Sheet | 錨點回退、座標歸一化、快捷鍵輸入框防衝突與截圖上傳測試全綠 |
-| **M4：多色劃線、整書總結與 BYOK AI** | 浮動工具列、側欄筆記管理、整書總結、AES-256-GCM BYOK 設定、SSE 選段即時互動、章節/全書 Map-Reduce 摘要、劃線整合結構化筆記 | 加密/遮罩、SSE 串流、Map-Reduce 與用量紀錄測試全綠 |
-| **M5：Obsidian 雙形態匯出、E2E 與部署** | 自訂模板引擎、形態 A 整書 `.md`/`.zip`、形態 B AI 原子卡片拆解 `.zip`、Playwright E2E（Desktop + Mobile）、Cloudflare Pages + Render + Turso + R2 部署文件與驗證 | `.zip` 解包結構驗證全綠、覆蓋率達標、Playwright E2E 全綠 |
+| Milestone | 狀態 | 交付目標 | 核心 TDD 驗證標準（Red → Green → Refactor） |
+|---|---|---|---|
+| **M0：專案腳手架與設計系統基礎** | ✅ 已完成 (`v0.1.0`) | Monorepo（`pnpm`）、TypeScript Strict、Vitest、Drizzle SQLite、Fastify、React + Tailwind v4（Light/Dark/Sepia 與 4 色 Accent CSS Tokens） | `pnpm typecheck && pnpm test` 綠燈；`GET /api/health` 整合測試通過 |
+| **M1：認證、多租戶與個人偏好** | ✅ 已完成 (`v0.2.0`) | Google OAuth 2.0 + Session、Tenant Guard、外觀主題／4 色強調色／5 色語意螢光筆設定 | 跨租戶越權防護測試全綠；外觀與螢光筆設定持久化測試通過 |
+| **M2：書庫管理、串流與閱讀統計** | ✅ 已完成 (`v0.3.0`) | EPUB/PDF 上傳驗證、Inbox/Later/Archive、分類與標籤、HTTP Range 串流、進度與閱讀時長統計 | 100MB/Magic Bytes 驗證、`206 Partial Content` 串流與統計彙總測試全綠 |
+| **M3：EPUB / PDF 閱讀器與極致專注介面** | ✅ 已完成 (`v0.4.0`) | 預設極致專注外殼、EPUB（分頁/捲動/TOC/全文搜尋）、PDF.js 渲染＋框選區域截圖、桌面鍵盤快捷鍵 | 錨點回退、座標歸一化、快捷鍵輸入框防衝突與截圖上傳測試全綠 |
+| **M4：多色劃線、整書總結與 BYOK AI** | ✅ 已完成 (`v0.5.0`) | 浮動工具列、側欄筆記管理、整書總結、AES-256-GCM BYOK 設定、SSE 選段即時互動、章節/全書 Map-Reduce 摘要、劃線整合結構化筆記 | 加密/遮罩、SSE 串流、Map-Reduce 與用量紀錄測試全綠 |
+| **M5：Obsidian 雙形態匯出、工作台與雲端轉接器** | ✅ 已完成 (`v1.0.0`–`v1.2.0`) | 自訂模板引擎、形態 A/B `.md`/`.zip`、本地工作台＋OCR Text View、Playwright E2E、Cloudflare R2 與真實 BYOK AI Provider | `.zip` 解包結構、R2/BYOK 測試與 Playwright E2E 全綠 |
+| **M6：介面互動與閱讀外觀打磨（Phase A）** | 🚧 待開發 | 閱讀器內「Aa 外觀即時調整」（主題／字體／字級／行距）＋進度條、所有彈窗 `Esc`／遮罩關閉、書籍／筆記刪除二次確認、拖曳上傳與上傳後立即閱讀、Obsidian 置中大彈窗＋一鍵複製＋書名 slug 檔名、書庫進度條／格式 Badge／排序／全部檢視、設定頁中文語意與色票、`BookSummaryEditor` 切書同步修正 | • `AppearanceProvider` 驗證 `--reader-font-size` / `--reader-line-height` 即時更新<br>• `ReaderShell` 驗證 Aa 選單、`Esc` 關閉速查表與進度條渲染<br>• `LibraryView` 驗證「全部」篩選、排序、格式 Badge、進度條與刪除二次確認<br>• `UploadBookModal` 驗證 Drag & Drop 與 `Esc` 關閉<br>• `ObsidianExportModal` 驗證一鍵複製 Markdown 與 `Esc` 關閉<br>• `BookSummaryEditor` 驗證切換書籍 props 時同步表單內容 |
+| **M7：核心閱讀排版與筆記閉環（Phase B）** | 🚧 待開發 | EPUB 語意排版結構保留（`blocks` 安全渲染）、原版 PDF 透明文字層選字觸發浮動 `HighlightToolbar`、PDF 符合寬度縮放與頁碼輸入跳轉、右側筆記卡片就地編輯心得／換色／點擊跳轉原文（真實 `chapter:<id>` / `page:<N>` 位置）、Mobile RWD 覆蓋式抽屜側欄 | • `epubParser` 驗證標題／段落／引言／清單語意區塊解析且不含原始未清洗 HTML<br>• `PdfReaderCanvas` 驗證文字層選字回調、頁碼輸入跳轉與 Fit Width 計算<br>• `ReaderShell` 與 `App` 驗證筆記就地編輯呼叫 `PATCH /api/annotations/:id`、換色與點擊筆記跳轉對應章節／頁碼<br>• 行動版側欄抽屜與遮罩收合通過元件測試 |
+| **M8：BYOK AI 真串流與完整整合（Phase C）** | 🚧 待開發 | 後端真串流 SSE + 前端 `ReadableStream` 逐段解析、浮動工具列新增「翻譯」與「自訂提問」、AI 回覆一鍵存入筆記、右側欄「本章摘要／全書摘要／AI 原子卡片拆解」串接並直送 `ObsidianExportModal`、設定頁多 Provider（OpenAI / Gemini / Claude / OpenAI-Compatible）＋ Base URL ＋「測試連線」 | • `sse.ts` 驗證跨 chunk 拆分與 `[DONE]` 邊界解析<br>• `apps/api` 整合測試驗證真串流 SSE 與 `/api/ai/config/test`、`/api/ai/summarize`、`/api/ai/synthesize`<br>• `HighlightToolbar` 驗證解釋／翻譯／自訂提問觸發<br>• 設定頁 BYOK 表單驗證 Provider 切換、`baseUrl` 顯示條件與測試連線回饋<br>• `App` 整合元件測試驗證 AI 原子卡片結果正確傳入 Obsidian 匯出（無寫死假資料） |
 
 ---
 
