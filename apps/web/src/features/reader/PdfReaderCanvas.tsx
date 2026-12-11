@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
 import { normalizeCropRect, type BookChapterContent, type Rect2D } from "@siftleaf/shared";
 import { apiUrl } from "../../lib/api";
@@ -183,10 +183,20 @@ interface PdfPageCanvasProps {
   pageNumber: number;
   scale: number;
   cropMode: boolean;
+  estimatedWidth?: number;
+  estimatedHeight?: number;
   onCaptureCrop?: (payload: { page: number; blob: Blob; cropRect: Rect2D }) => void;
 }
 
-function PdfPageCanvas({ pdfDoc, pageNumber, scale, cropMode, onCaptureCrop }: PdfPageCanvasProps) {
+function PdfPageCanvas({
+  pdfDoc,
+  pageNumber,
+  scale,
+  cropMode,
+  estimatedWidth,
+  estimatedHeight,
+  onCaptureCrop,
+}: PdfPageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [textSpans, setTextSpans] = useState<TextSpanItem[]>([]);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
@@ -318,6 +328,8 @@ function PdfPageCanvas({ pdfDoc, pageNumber, scale, cropMode, onCaptureCrop }: P
       style={{
         borderColor: "var(--border-subtle)",
         cursor: cropMode ? "crosshair" : "text",
+        minWidth: estimatedWidth ? `${estimatedWidth}px` : undefined,
+        minHeight: estimatedHeight ? `${estimatedHeight}px` : undefined,
       }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
@@ -381,9 +393,13 @@ export function PdfReaderCanvas({
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [maxScrolledPage, setMaxScrolledPage] = useState(() => Math.max(20, initialPage + 10));
   const [hasTextLayer, setHasTextLayer] = useState<boolean>(true);
+  const [basePageSize, setBasePageSize] = useState<{ width: number; height: number } | null>(null);
   const [scale, setScale] = useState(1.25);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [restoringScroll, setRestoringScroll] = useState(
+    () => readingMode === "scrolled" && initialPage > 1,
+  );
   const initialPageRef = useRef(initialPage);
   const restoredScrollRef = useRef(false);
   const lastExternalPageRef = useRef<number | undefined>(externalPage);
@@ -419,30 +435,35 @@ export function PdfReaderCanvas({
     }
   }, [externalPage, numPages, readingMode]);
 
-  // Restore scroll position ONCE after initial PDF load in scrolled mode, or when toggling paginated -> scrolled
-  useEffect(() => {
+  // Restore scroll position synchronously BEFORE browser paint (no flash of Page 1)
+  useLayoutEffect(() => {
     const modeJustBecameScrolled =
       prevReadingModeRef.current !== "scrolled" && readingMode === "scrolled";
     prevReadingModeRef.current = readingMode;
 
-    if (loading || numPages <= 0 || readingMode !== "scrolled") return;
+    if (loading || numPages <= 0 || readingMode !== "scrolled") {
+      if (!loading && readingMode !== "scrolled") {
+        setRestoringScroll(false);
+      }
+      return;
+    }
 
     if (!restoredScrollRef.current) {
       restoredScrollRef.current = true;
       const targetPage = Math.max(1, Math.min(initialPageRef.current, numPages));
       if (targetPage > 1) {
-        window.setTimeout(() => {
-          document
-            .getElementById(`pdf-page-anchor-${targetPage}`)
-            ?.scrollIntoView({ behavior: "auto", block: "start" });
-        }, 150);
+        const el = document.getElementById(`pdf-page-anchor-${targetPage}`);
+        if (typeof el?.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "auto", block: "start" });
+        }
       }
+      setRestoringScroll(false);
     } else if (modeJustBecameScrolled && currentPage > 1) {
-      window.setTimeout(() => {
-        document
-          .getElementById(`pdf-page-anchor-${Math.min(currentPage, numPages)}`)
-          ?.scrollIntoView({ behavior: "auto", block: "start" });
-      }, 100);
+      const el = document.getElementById(`pdf-page-anchor-${Math.min(currentPage, numPages)}`);
+      if (typeof el?.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+      setRestoringScroll(false);
     }
   }, [loading, numPages, readingMode, currentPage]);
 
@@ -450,6 +471,7 @@ export function PdfReaderCanvas({
     let cancelled = false;
     let loadingTask: ReturnType<typeof getDocument> | null = null;
     restoredScrollRef.current = false;
+    setRestoringScroll(initialPageRef.current > 1);
     setLoading(true);
     setError(null);
 
@@ -468,10 +490,15 @@ export function PdfReaderCanvas({
         const safeInitialPage = Math.max(1, Math.min(initialPageRef.current, doc.numPages));
         setCurrentPage(safeInitialPage);
 
-        // Detect whether PDF has selectable text layer on page 1
+        // Detect whether PDF has selectable text layer & measure base page dimensions for zero-flash layout
         let pageHasText = false;
+        let measuredSize: { width: number; height: number } | null = null;
         try {
           const firstPage = await doc.getPage(1);
+          const baseVp = firstPage.getViewport({ scale: 1 });
+          if (baseVp.width > 0 && baseVp.height > 0) {
+            measuredSize = { width: baseVp.width, height: baseVp.height };
+          }
           const content = await firstPage.getTextContent();
           pageHasText = content.items.some((item) => "str" in item && item.str.trim().length > 0);
         } catch {
@@ -504,6 +531,7 @@ export function PdfReaderCanvas({
         if (!cancelled) {
           setPdfDoc(doc);
           setNumPages(doc.numPages);
+          setBasePageSize(measuredSize);
           setHasTextLayer(pageHasText);
           onDocumentLoaded?.({ numPages: doc.numPages, chapters, hasTextLayer: pageHasText });
         }
@@ -598,7 +626,10 @@ export function PdfReaderCanvas({
         </div>
       </div>
 
-      <div className="flex flex-col items-center gap-6 w-full">
+      <div
+        className="flex flex-col items-center gap-6 w-full"
+        style={{ visibility: restoringScroll ? "hidden" : "visible" }}
+      >
         {pagesToRender.map((pageNum) => (
           <PdfPageCanvas
             key={pageNum}
@@ -606,6 +637,8 @@ export function PdfReaderCanvas({
             pageNumber={pageNum}
             scale={scale}
             cropMode={cropMode}
+            estimatedWidth={basePageSize ? Math.round(basePageSize.width * scale) : undefined}
+            estimatedHeight={basePageSize ? Math.round(basePageSize.height * scale) : undefined}
             onCaptureCrop={onCaptureCrop}
           />
         ))}

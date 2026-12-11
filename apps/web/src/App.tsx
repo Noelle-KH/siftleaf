@@ -406,7 +406,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
     if (pdfTextViewActive) {
       setPdfTextViewActive(false);
-      setPdfJumpPage(currentPage);
+      setPdfJumpPage(undefined);
       await handleProgressChange(pct, `page:${currentPage}`);
       return;
     }

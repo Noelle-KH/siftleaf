@@ -171,4 +171,40 @@ describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("reserves page dimensions and scrolls directly to initialPage before paint without flashing page 1", async () => {
+    const fetchMock = vi.fn<(input?: unknown) => Promise<unknown>>(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const scrolledIds: string[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolledIds.push(this.id);
+    });
+
+    render(
+      <PdfReaderCanvas
+        fileUrl="/api/books/book-4/file"
+        readingMode="scrolled"
+        cropMode={false}
+        initialPage={3}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pdf-page-3")).toBeInTheDocument();
+    });
+
+    // Layout dimensions must be reserved immediately so scrollIntoView lands accurately
+    const page1 = screen.getByTestId("pdf-page-1");
+    expect(page1.style.minHeight).toBe("1000px"); // 800 * 1.25 scale
+
+    // Must scroll immediately via useLayoutEffect (not delayed by 150ms setTimeout)
+    expect(scrolledIds).toContain("pdf-page-anchor-3");
+
+    vi.unstubAllGlobals();
+  });
 });
