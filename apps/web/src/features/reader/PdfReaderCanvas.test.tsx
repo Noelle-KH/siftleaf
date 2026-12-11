@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { convertPdfToTextChapters, PdfReaderCanvas } from "./PdfReaderCanvas";
 
 const mockPageItems = vi.fn<() => Array<{ str?: string; transform?: number[] }>>();
+let mockNumPages = 3;
 
 vi.mock("pdfjs-dist", () => ({
   GlobalWorkerOptions: { workerSrc: "" },
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({
-      numPages: 3,
+      get numPages() {
+        return mockNumPages;
+      },
       getPage: vi.fn(async () => ({
         getViewport: () => ({ width: 600, height: 800 }),
         render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
@@ -22,6 +25,7 @@ vi.mock("pdfjs-dist", () => ({
 
 describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
   beforeEach(() => {
+    mockNumPages = 3;
     mockPageItems.mockReturnValue([]);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       drawImage: vi.fn(),
@@ -268,6 +272,42 @@ describe("PdfReaderCanvas & convertPdfToTextChapters", () => {
     );
 
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("virtualizes long scrolled PDFs to only mount canvases within visible window +-2 pages", async () => {
+    mockNumPages = 20;
+    const fetchMock = vi.fn<(input?: unknown) => Promise<unknown>>(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <PdfReaderCanvas
+        fileUrl="/api/books/book-long/file"
+        readingMode="scrolled"
+        cropMode={false}
+        initialPage={10}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pdf-page-10")).toBeInTheDocument();
+    });
+
+    // Pages 8..12 are mounted with active canvases
+    expect(screen.getByTestId("pdf-page-8").querySelector("canvas")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-page-10").querySelector("canvas")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-page-12").querySelector("canvas")).toBeInTheDocument();
+
+    // Off-screen pages 1 and 20 are lightweight placeholders without canvases
+    expect(screen.getByTestId("pdf-page-placeholder-1")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-page-placeholder-1").querySelector("canvas")).toBeNull();
+    expect(screen.getByTestId("pdf-page-placeholder-20")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-page-placeholder-20").querySelector("canvas")).toBeNull();
+
     vi.unstubAllGlobals();
   });
 });
