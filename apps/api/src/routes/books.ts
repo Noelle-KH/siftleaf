@@ -50,6 +50,8 @@ export async function registerBookRoutes(
     let filename = "untitled";
     let title = "";
     let author = "";
+    let area = "";
+    let tagsRaw = "";
 
     for await (const part of parts) {
       if (part.type === "file") {
@@ -59,6 +61,10 @@ export async function registerBookRoutes(
         title = part.value.trim();
       } else if (part.fieldname === "author" && typeof part.value === "string") {
         author = part.value.trim();
+      } else if (part.fieldname === "area" && typeof part.value === "string") {
+        area = part.value.trim();
+      } else if (part.fieldname === "tags" && typeof part.value === "string") {
+        tagsRaw = part.value.trim();
       }
     }
 
@@ -71,10 +77,26 @@ export async function registerBookRoutes(
       return reply.code(validation.statusCode).send({ error: validation.error });
     }
 
+    let parsedTags: string[] = [];
+    if (tagsRaw) {
+      try {
+        const maybeArr = JSON.parse(tagsRaw) as unknown;
+        if (Array.isArray(maybeArr)) {
+          parsedTags = maybeArr.filter((t): t is string => typeof t === "string");
+        } else {
+          parsedTags = tagsRaw.split(/[,，]/);
+        }
+      } catch {
+        parsedTags = tagsRaw.split(/[,，]/);
+      }
+    }
+
     const derivedTitle = title || filename.replace(/\.(epub|pdf)$/i, "") || "Untitled";
     const created = await bookService.uploadBook(request.currentUser!.id, {
       title: derivedTitle,
       author,
+      area: area || null,
+      tags: parsedTags.map((t) => t.trim().replace(/^#+/, "")).filter(Boolean),
       format: validation.format,
       content: fileBuffer,
     });

@@ -14,15 +14,41 @@ export interface UploadBookModalProps {
     file: File;
     title: string;
     author: string;
+    area?: string;
+    tags?: string[];
   }) => Promise<string | void> | string | void;
   onOpenBook?: (bookId: string) => void;
+  presetAreas?: readonly string[];
+  presetTags?: readonly string[];
 }
 
-export function UploadBookModal({ isOpen, onClose, onUpload, onOpenBook }: UploadBookModalProps) {
+function parseTagsInput(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,，]/)) {
+    const cleaned = part.trim().replace(/^#+/, "");
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+export function UploadBookModal({
+  isOpen,
+  onClose,
+  onUpload,
+  onOpenBook,
+  presetAreas = [],
+  presetTags = [],
+}: UploadBookModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
+  const [area, setArea] = useState("");
+  const [tagsInput, setTagsInput] = useState("");
   const [openImmediately, setOpenImmediately] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +99,15 @@ export function UploadBookModal({ isOpen, onClose, onUpload, onOpenBook }: Uploa
     }
   };
 
+  const currentTags = parseTagsInput(tagsInput);
+
+  const togglePresetTag = (tag: string) => {
+    const next = currentTags.includes(tag)
+      ? currentTags.filter((t) => t !== tag)
+      : [...currentTags, tag];
+    setTagsInput(next.join(", "));
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
@@ -81,15 +116,21 @@ export function UploadBookModal({ isOpen, onClose, onUpload, onOpenBook }: Uploa
     }
     setSubmitting(true);
     try {
+      const cleanedArea = area.trim();
+      const cleanedTags = parseTagsInput(tagsInput);
       const createdId = await onUpload({
         file: selectedFile,
         title: title.trim() || selectedFile.name.replace(/\.(epub|pdf)$/i, ""),
         author: author.trim(),
+        ...(cleanedArea ? { area: cleanedArea } : {}),
+        ...(cleanedTags.length > 0 ? { tags: cleanedTags } : {}),
       });
       const shouldOpen = openImmediately && typeof createdId === "string" && createdId.length > 0;
       setSelectedFile(null);
       setTitle("");
       setAuthor("");
+      setArea("");
+      setTagsInput("");
       setError(null);
       onClose();
       if (shouldOpen) {
@@ -113,7 +154,7 @@ export function UploadBookModal({ isOpen, onClose, onUpload, onOpenBook }: Uploa
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md p-6 border space-y-4"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto p-6 border space-y-4"
         style={{
           backgroundColor: "var(--bg-elevated)",
           borderColor: "var(--border-subtle)",
@@ -214,6 +255,92 @@ export function UploadBookModal({ isOpen, onClose, onUpload, onOpenBook }: Uploa
               }}
             />
           </label>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs" style={{ color: "var(--text-secondary)" }}>
+              領域 Area（選填）
+              <input
+                type="text"
+                aria-label="領域"
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="例如：Finance & Trading"
+                className="mt-1 w-full px-2.5 py-1.5 text-sm border"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  borderColor: "var(--border-subtle)",
+                  borderRadius: "var(--radius-sm)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </label>
+            {presetAreas.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {presetAreas.map((preset) => {
+                  const selected = area.trim() === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setArea(selected ? "" : preset)}
+                      className="px-2 py-0.5 text-xs border cursor-pointer transition-colors"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        borderColor: selected ? "var(--accent-primary)" : "var(--border-subtle)",
+                        backgroundColor: selected ? "var(--accent-subtle)" : "var(--bg-surface)",
+                        color: selected ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs" style={{ color: "var(--text-secondary)" }}>
+              標籤（選填，以逗號分隔）
+              <input
+                type="text"
+                aria-label="標籤"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                placeholder="例如：quant, trading"
+                className="mt-1 w-full px-2.5 py-1.5 text-sm border"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  borderColor: "var(--border-subtle)",
+                  borderRadius: "var(--radius-sm)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </label>
+            {presetTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {presetTags.map((preset) => {
+                  const selected = currentTags.includes(preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => togglePresetTag(preset)}
+                      className="px-2 py-0.5 text-xs border cursor-pointer transition-colors"
+                      style={{
+                        borderRadius: "9999px",
+                        borderColor: selected ? "var(--accent-primary)" : "var(--border-subtle)",
+                        backgroundColor: selected ? "var(--accent-subtle)" : "var(--bg-surface)",
+                        color: selected ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {selected ? `✓ #${preset}` : `+ #${preset}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {error && (

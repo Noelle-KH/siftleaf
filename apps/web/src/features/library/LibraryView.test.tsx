@@ -155,4 +155,31 @@ describe("LibraryView", () => {
       tags: ["quant", "trading", "backtest"],
     });
   });
+
+  it("quick-picks preset Areas and Tags inside the inline book edit form", () => {
+    const onEditBook = vi.fn();
+
+    render(
+      <LibraryView
+        books={SAMPLE_BOOKS}
+        onOpenBook={vi.fn()}
+        onChangeStatus={vi.fn()}
+        onEditBook={onEditBook}
+        presetAreas={["Engineering", "Product"]}
+        presetTags={["strategy", "notes"]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "編輯" }));
+    fireEvent.click(screen.getByRole("button", { name: "套用領域 Product" }));
+    fireEvent.click(screen.getByRole("button", { name: "切換標籤 strategy" }));
+    fireEvent.click(screen.getByRole("button", { name: "儲存" }));
+
+    expect(onEditBook).toHaveBeenCalledWith("b1", {
+      title: "Quantitative Trading",
+      author: "Ernest Chan",
+      area: "Product",
+      tags: ["quant", "strategy"],
+    });
+  });
 });

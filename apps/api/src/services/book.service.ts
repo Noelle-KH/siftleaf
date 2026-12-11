@@ -65,6 +65,8 @@ export class BookService {
       author: string;
       format: BookFormat;
       content: Buffer;
+      area?: string | null;
+      tags?: string[];
     },
   ): Promise<Book> {
     const id = randomUUID();
@@ -75,6 +77,8 @@ export class BookService {
 
     await this.storage.put(storageKey, params.content, contentType);
 
+    const cleanedArea = params.area?.trim() ? params.area.trim() : null;
+
     await this.db.insert(books).values({
       id,
       userId,
@@ -82,7 +86,7 @@ export class BookService {
       author: params.author,
       format: params.format,
       status: "inbox",
-      area: null,
+      area: cleanedArea,
       storageKey,
       coverKey: null,
       fileSizeBytes: params.content.length,
@@ -93,6 +97,10 @@ export class BookService {
       lastReadAt: null,
       createdAt: nowIso,
     });
+
+    if (params.tags && params.tags.length > 0) {
+      await this.replaceBookTags(userId, id, params.tags);
+    }
 
     const created = await this.getBook(userId, id);
     return created!;

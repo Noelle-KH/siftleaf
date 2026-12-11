@@ -15,6 +15,8 @@ export interface LibraryViewProps {
   onEditBook?: (bookId: string, patch: BookMetadataPatch) => void;
   onDeleteBook?: (bookId: string) => void;
   onUploadClick?: () => void;
+  presetAreas?: readonly string[];
+  presetTags?: readonly string[];
 }
 
 type LibraryFilter = BookStatus | "all";
@@ -50,6 +52,8 @@ export function LibraryView({
   onEditBook,
   onDeleteBook,
   onUploadClick,
+  presetAreas = [],
+  presetTags = [],
 }: LibraryViewProps) {
   const [activeStatus, setActiveStatus] = useState<LibraryFilter>("inbox");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
@@ -523,38 +527,114 @@ export function LibraryView({
                         }}
                       />
                     </label>
-                    <label className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-                      <span>領域 (Area)</span>
-                      <input
-                        aria-label="編輯領域"
-                        value={editArea}
-                        onChange={(e) => setEditArea(e.target.value)}
-                        placeholder="例：Finance & Trading"
-                        className="w-full px-2.5 py-1.5 text-sm border"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          backgroundColor: "var(--bg-subtle)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-primary)",
-                        }}
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-                      <span>標籤（以逗號分隔）</span>
-                      <input
-                        aria-label="編輯標籤"
-                        value={editTags}
-                        onChange={(e) => setEditTags(e.target.value)}
-                        placeholder="例：quant, trading, notes"
-                        className="w-full px-2.5 py-1.5 text-sm border"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          backgroundColor: "var(--bg-subtle)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-primary)",
-                        }}
-                      />
-                    </label>
+                    <div className="space-y-1.5">
+                      <label
+                        className="block space-y-1 text-xs"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <span>領域 (Area)</span>
+                        <input
+                          aria-label="編輯領域"
+                          value={editArea}
+                          onChange={(e) => setEditArea(e.target.value)}
+                          placeholder="例：Finance & Trading"
+                          className="w-full px-2.5 py-1.5 text-sm border"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--bg-subtle)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                      </label>
+                      {presetAreas.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {presetAreas.map((preset) => {
+                            const selected = editArea.trim() === preset;
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                aria-label={`套用領域 ${preset}`}
+                                onClick={() => setEditArea(selected ? "" : preset)}
+                                className="px-2 py-0.5 text-[11px] border cursor-pointer"
+                                style={{
+                                  borderRadius: "var(--radius-sm)",
+                                  borderColor: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--border-subtle)",
+                                  backgroundColor: selected
+                                    ? "var(--accent-subtle)"
+                                    : "var(--bg-subtle)",
+                                  color: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--text-secondary)",
+                                }}
+                              >
+                                {preset}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <label
+                        className="block space-y-1 text-xs"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <span>標籤（以逗號分隔）</span>
+                        <input
+                          aria-label="編輯標籤"
+                          value={editTags}
+                          onChange={(e) => setEditTags(e.target.value)}
+                          placeholder="例：quant, trading, notes"
+                          className="w-full px-2.5 py-1.5 text-sm border"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--bg-subtle)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                      </label>
+                      {presetTags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {presetTags.map((preset) => {
+                            const parsed = parseTagsInput(editTags);
+                            const selected = parsed.includes(preset);
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                aria-label={`切換標籤 ${preset}`}
+                                onClick={() => {
+                                  const next = selected
+                                    ? parsed.filter((t) => t !== preset)
+                                    : [...parsed, preset];
+                                  setEditTags(next.join(", "));
+                                }}
+                                className="px-2 py-0.5 text-[11px] border cursor-pointer"
+                                style={{
+                                  borderRadius: "9999px",
+                                  borderColor: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--border-subtle)",
+                                  backgroundColor: selected
+                                    ? "var(--accent-subtle)"
+                                    : "var(--bg-subtle)",
+                                  color: selected
+                                    ? "var(--accent-primary)"
+                                    : "var(--text-secondary)",
+                                }}
+                              >
+                                {selected ? `✓ #${preset}` : `+ #${preset}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                     <div className="sm:col-span-2 flex justify-end gap-2">
                       <button
                         type="button"

@@ -40,6 +40,8 @@ export const userPreferences = sqliteTable("user_preferences", {
   fontSize: integer("font_size").notNull().default(18),
   lineHeight: real("line_height").notNull().default(1.8),
   highlightPaletteJson: text("highlight_palette_json").notNull(),
+  presetAreasJson: text("preset_areas_json").notNull().default("[]"),
+  presetTagsJson: text("preset_tags_json").notNull().default("[]"),
   updatedAt: text("updated_at").notNull(),
 });
 

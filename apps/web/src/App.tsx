@@ -38,6 +38,7 @@ import {
   type UpdateExportTemplateInput,
 } from "./features/settings/ExportTemplatesPanel";
 import { PreferencesPanel } from "./features/settings/PreferencesPanel";
+import { TaxonomySettingsPanel } from "./features/settings/TaxonomySettingsPanel";
 import { StatsDashboard } from "./features/stats/StatsDashboard";
 import { API_BASE_URL, apiUrl } from "./lib/api";
 import { useAppRoute, type AppTab } from "./lib/router";
@@ -344,7 +345,13 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     };
   }, [activeBook, skipInitialFetch]);
 
-  const handleUploadBook = async (payload: { file: File; title: string; author: string }) => {
+  const handleUploadBook = async (payload: {
+    file: File;
+    title: string;
+    author: string;
+    area?: string;
+    tags?: string[];
+  }) => {
     const createdId = await uploadBook(payload);
     if (createdId) setSelectedBookId(createdId);
     return createdId;
@@ -730,6 +737,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             onClose={() => setShowUploadModal(false)}
             onUpload={handleUploadBook}
             onOpenBook={(bookId) => void handleOpenBook(bookId)}
+            presetAreas={preferences.presetAreas}
+            presetTags={preferences.presetTags}
           />
 
           <LibraryView
@@ -739,6 +748,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             onEditBook={(bookId, patch) => void updateBook(bookId, patch)}
             onDeleteBook={(bookId) => void handleDeleteBook(bookId)}
             onUploadClick={() => setShowUploadModal(true)}
+            presetAreas={preferences.presetAreas}
+            presetTags={preferences.presetTags}
           />
         </main>
       )}
@@ -1103,6 +1114,12 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       {activeTab === "settings" && (
         <main className="max-w-2xl w-full mx-auto p-6 space-y-6">
           <PreferencesPanel preferences={preferences} onUpdate={handleUpdatePreferences} />
+
+          <TaxonomySettingsPanel
+            presetAreas={preferences.presetAreas}
+            presetTags={preferences.presetTags}
+            onUpdate={handleUpdatePreferences}
+          />
 
           <ByokSettingsCard
             initialProvider={aiProvider}

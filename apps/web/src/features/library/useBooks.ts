@@ -12,11 +12,21 @@ export function useBooks(onStatusMessage: (msg: string) => void) {
   const [books, setBooks] = useState<Book[]>([]);
 
   const uploadBook = useCallback(
-    async (payload: { file: File; title: string; author: string }): Promise<string | void> => {
+    async (payload: {
+      file: File;
+      title: string;
+      author: string;
+      area?: string;
+      tags?: string[];
+    }): Promise<string | void> => {
       const formData = new FormData();
       formData.append("file", payload.file);
       formData.append("title", payload.title);
       if (payload.author) formData.append("author", payload.author);
+      if (payload.area) formData.append("area", payload.area);
+      if (payload.tags && payload.tags.length > 0) {
+        formData.append("tags", JSON.stringify(payload.tags));
+      }
 
       const res = await fetch(apiUrl("/api/books"), {
         method: "POST",

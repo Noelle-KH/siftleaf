@@ -27,6 +27,8 @@ const SCHEMA_STATEMENTS = [
     font_size INTEGER NOT NULL DEFAULT 18,
     line_height REAL NOT NULL DEFAULT 1.8,
     highlight_palette_json TEXT NOT NULL,
+    preset_areas_json TEXT NOT NULL DEFAULT '[]',
+    preset_tags_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS books (
@@ -128,12 +130,17 @@ export async function initSchema(client: Client): Promise<void> {
   for (const sql of SCHEMA_STATEMENTS) {
     await client.execute(sql);
   }
-  // Safe additive migration for existing local databases created before reading_mode
-  try {
-    await client.execute(
-      `ALTER TABLE user_preferences ADD COLUMN reading_mode TEXT NOT NULL DEFAULT 'paginated'`,
-    );
-  } catch {
-    // Column already exists
+  // Safe additive migrations for existing local databases
+  const additiveColumns = [
+    `ALTER TABLE user_preferences ADD COLUMN reading_mode TEXT NOT NULL DEFAULT 'paginated'`,
+    `ALTER TABLE user_preferences ADD COLUMN preset_areas_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE user_preferences ADD COLUMN preset_tags_json TEXT NOT NULL DEFAULT '[]'`,
+  ];
+  for (const alterSql of additiveColumns) {
+    try {
+      await client.execute(alterSql);
+    } catch {
+      // Column already exists
+    }
   }
 }
