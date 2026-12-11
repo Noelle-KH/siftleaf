@@ -71,7 +71,7 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
   const updateAnnotation = useCallback(
     async (
       annotationId: string,
-      patch: { colorKey: HighlightColorKey; noteMarkdown: string | null },
+      patch: { colorKey?: HighlightColorKey; noteMarkdown?: string | null },
     ) => {
       if (annotationId.startsWith("demo-")) {
         setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? { ...a, ...patch } : a)));

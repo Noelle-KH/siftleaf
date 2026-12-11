@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
-import type { HighlightColorKey } from "@siftleaf/shared";
+import { and, asc, desc, eq } from "drizzle-orm";
+import type { BookFormat, HighlightColorKey } from "@siftleaf/shared";
 import type { AppDatabase } from "../db/client.js";
 import { annotations, books } from "../db/schema.js";
 import { SystemClock, type ClockPort, type StoragePort } from "../domain/ports.js";
@@ -20,6 +20,11 @@ export interface AnnotationRecord {
   noteMarkdown: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GlobalAnnotationRecord extends AnnotationRecord {
+  bookTitle: string;
+  bookFormat: BookFormat;
 }
 
 export class AnnotationService {
@@ -65,6 +70,44 @@ export class AnnotationService {
       .where(and(eq(annotations.userId, userId), eq(annotations.bookId, bookId)))
       .orderBy(asc(annotations.createdAt));
     return rows.map((r) => this.toDto(r));
+  }
+
+  async searchAnnotations(
+    userId: string,
+    filter: { q?: string; color?: HighlightColorKey } = {},
+  ): Promise<GlobalAnnotationRecord[]> {
+    const conditions = [eq(annotations.userId, userId), eq(books.userId, userId)];
+    if (filter.color) {
+      conditions.push(eq(annotations.colorKey, filter.color));
+    }
+
+    const rows = await this.db
+      .select({
+        annotation: annotations,
+        bookTitle: books.title,
+        bookFormat: books.format,
+      })
+      .from(annotations)
+      .innerJoin(books, eq(annotations.bookId, books.id))
+      .where(and(...conditions))
+      .orderBy(desc(annotations.createdAt));
+
+    const q = filter.q?.trim().toLowerCase();
+    return rows
+      .filter((row) => {
+        if (!q) return true;
+        return (
+          (row.annotation.textQuote ?? "").toLowerCase().includes(q) ||
+          (row.annotation.noteMarkdown ?? "").toLowerCase().includes(q) ||
+          (row.annotation.chapterTitle ?? "").toLowerCase().includes(q) ||
+          row.bookTitle.toLowerCase().includes(q)
+        );
+      })
+      .map((row) => ({
+        ...this.toDto(row.annotation),
+        bookTitle: row.bookTitle,
+        bookFormat: row.bookFormat,
+      }));
   }
 
   async createHighlight(

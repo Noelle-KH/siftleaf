@@ -73,6 +73,7 @@ export {
   type BookChapterContent,
   type ChapterBlock,
   type ChapterSearchHit,
+  type InlineTextRun,
   type Rect2D,
   type TextMatchRange,
   type TextQuoteSelector,

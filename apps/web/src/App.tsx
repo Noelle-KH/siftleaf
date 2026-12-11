@@ -17,6 +17,7 @@ import { SiftleafLogo } from "./design-system/SiftleafLogo";
 import { AppearanceProvider, useAppearance } from "./design-system/theme";
 import { useAiAssistant } from "./features/ai/useAiAssistant";
 import { BookSummaryEditor } from "./features/annotations/BookSummaryEditor";
+import { GlobalNotesView, type GlobalNoteItem } from "./features/annotations/GlobalNotesView";
 import { NoteItemCard } from "./features/annotations/NoteItemCard";
 import { useAnnotations } from "./features/annotations/useAnnotations";
 import { LoginView } from "./features/auth/LoginView";
@@ -27,7 +28,7 @@ import {
 import { LibraryView } from "./features/library/LibraryView";
 import { UploadBookModal } from "./features/library/UploadBookModal";
 import { useBooks } from "./features/library/useBooks";
-import { parseEpubToChapters } from "./features/reader/epubParser";
+import { parseEpubToChapters, revokeEpubObjectUrls } from "./features/reader/epubParser";
 import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/PdfReaderCanvas";
 import { ReaderShell } from "./features/reader/ReaderShell";
 import { ByokSettingsCard } from "./features/settings/ByokSettingsCard";
@@ -101,6 +102,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
   const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
   const [aiUsage, setAiUsage] = useState<AiUsageStats | null>(null);
+  const [globalNotes, setGlobalNotes] = useState<GlobalNoteItem[]>([]);
   const [exportTemplates, setExportTemplates] = useState<ExportTemplateItem[]>([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -159,6 +161,21 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       }
     }
   }, [route.tab, route.bookId, selectedBookId, skipInitialFetch, loadAnnotations]);
+
+  // Load cross-book global notes whenever entering /notes (direct URL, tab click, or popstate)
+  useEffect(() => {
+    if (skipInitialFetch || !user || route.tab !== "notes") return;
+    let active = true;
+    (async () => {
+      const res = await fetch(apiUrl("/api/annotations"), { credentials: "include" });
+      if (active && res.ok) {
+        setGlobalNotes((await res.json()) as GlobalNoteItem[]);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [skipInitialFetch, user, route.tab]);
 
   // Show Render cold-start friendly wake-up notice if initial auth check takes > 2s
   useEffect(() => {
@@ -321,13 +338,14 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     };
   }, [skipInitialFetch, activeTab, selectedBookId, flushReadingSession]);
 
-  // Parse uploaded EPUB chapters
+  // Parse uploaded EPUB chapters and revoke Blob URLs cleanly on switch/unmount
   useEffect(() => {
     if (skipInitialFetch || !activeBook || activeBook.format !== "epub") {
       setEpubChapters(null);
       return;
     }
     let cancelled = false;
+    let loadedChapters: BookChapterContent[] | null = null;
     (async () => {
       try {
         const res = await fetch(apiUrl(`/api/books/${activeBook.id}/file`), {
@@ -335,13 +353,21 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         });
         if (!res.ok || cancelled) return;
         const parsed = await parseEpubToChapters(await res.arrayBuffer());
-        if (!cancelled && parsed.length > 0) setEpubChapters(parsed);
+        if (cancelled) {
+          revokeEpubObjectUrls(parsed);
+          return;
+        }
+        if (parsed.length > 0) {
+          loadedChapters = parsed;
+          setEpubChapters(parsed);
+        }
       } catch {
         if (!cancelled) setEpubChapters(null);
       }
     })();
     return () => {
       cancelled = true;
+      revokeEpubObjectUrls(loadedChapters);
     };
   }, [activeBook, skipInitialFetch]);
 
@@ -498,6 +524,10 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       await flushReadingSession(selectedBookId);
     }
     navigate({ tab, bookId: tab === "reader" ? selectedBookId : null });
+    if (tab === "notes" && !skipInitialFetch) {
+      const notesRes = await fetch(apiUrl("/api/annotations"), { credentials: "include" });
+      if (notesRes.ok) setGlobalNotes((await notesRes.json()) as GlobalNoteItem[]);
+    }
     if (tab === "stats" && !skipInitialFetch) {
       const [statsRes, usageRes] = await Promise.all([
         fetch(apiUrl("/api/stats"), { credentials: "include" }),
@@ -567,6 +597,17 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         setPdfJumpPage(pageNum);
       }
     }
+  };
+
+  const handleJumpFromGlobalNote = async (bookId: string, location: string) => {
+    await handleOpenBook(bookId);
+    const chMatch = location.match(/^chapter:(.+)$/);
+    if (chMatch?.[1]) {
+      setChapterJump((prev) => ({ id: chMatch[1]!, seq: (prev?.seq ?? 0) + 1 }));
+      return;
+    }
+    const pageNum = parsePdfPageFromLocation(location);
+    setPdfJumpPage(pageNum);
   };
 
   const handleExport = async (payload: ExportRequestPayload) => {
@@ -661,6 +702,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             [
               ["library", "書庫"],
               ["reader", "閱讀器"],
+              ["notes", "筆記庫"],
               ["stats", "閱讀統計"],
               ["settings", "設定"],
             ] as const
@@ -776,6 +818,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
               id: a.id,
               colorKey: a.colorKey,
               textQuote: a.textQuote!,
+              noteMarkdown: a.noteMarkdown,
             }))}
           pdfTextViewActive={pdfTextViewActive}
           pdfConvertingText={pdfConvertingText}
@@ -801,6 +844,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           onActiveChapterChange={setActiveChapterObj}
           jumpToChapter={chapterJump}
           onCreateHighlight={(payload) => void createHighlight(selectedBookId, payload)}
+          onUpdateHighlight={(id, patch) => void updateAnnotation(id, patch)}
+          onDeleteHighlight={(id) => void deleteAnnotation(id)}
           onAskAi={(mode, selection, question, context) =>
             void askAi({
               mode,
@@ -1103,6 +1148,16 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           onExport={handleExport}
           onClose={() => setShowExportModal(false)}
         />
+      )}
+
+      {activeTab === "notes" && (
+        <main className="max-w-4xl w-full mx-auto p-6">
+          <GlobalNotesView
+            notes={globalNotes}
+            palette={preferences.highlightPalette}
+            onJumpToNote={(bookId, location) => void handleJumpFromGlobalNote(bookId, location)}
+          />
+        </main>
       )}
 
       {activeTab === "stats" && (

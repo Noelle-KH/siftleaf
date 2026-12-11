@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type AppTab = "library" | "reader" | "stats" | "settings";
+export type AppTab = "library" | "reader" | "notes" | "stats" | "settings";
 
 export interface AppRoute {
   tab: AppTab;
@@ -11,6 +11,9 @@ export function parseAppRoute(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, "") || "/";
   if (clean === "/" || clean === "/library") {
     return { tab: "library", bookId: null };
+  }
+  if (clean === "/notes") {
+    return { tab: "notes", bookId: null };
   }
   if (clean === "/stats") {
     return { tab: "stats", bookId: null };
@@ -37,6 +40,7 @@ export function buildAppPath(route: AppRoute): string {
   if (route.tab === "reader") {
     return route.bookId ? `/read/${encodeURIComponent(route.bookId)}` : "/read";
   }
+  if (route.tab === "notes") return "/notes";
   if (route.tab === "stats") return "/stats";
   if (route.tab === "settings") return "/settings";
   return "/library";

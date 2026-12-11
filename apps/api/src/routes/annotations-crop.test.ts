@@ -244,4 +244,106 @@ describe("M3 PDF Crop Annotations API", () => {
     });
     expect(delRes.statusCode).toBe(204);
   });
+
+  it("searches annotations across all user books via GET /api/annotations?q=&color= with tenant isolation", async () => {
+    const { app, login } = await setup();
+    const cookieA = await login("ca", "sub-a", "a@example.com");
+    const cookieB = await login("cb", "sub-b", "b@example.com");
+
+    const mp1 = buildMultipart("book1.pdf", PDF_BYTES, {
+      title: "Quantitative Trading",
+      area: "Finance & Trading",
+      tags: JSON.stringify(["quant", "trading"]),
+    });
+    const b1Res = await app.inject({
+      method: "POST",
+      url: "/api/books",
+      headers: { ...mp1.headers, cookie: cookieA },
+      payload: mp1.payload,
+    });
+    const book1Id = (b1Res.json() as { id: string }).id;
+
+    const mp2 = buildMultipart("book2.pdf", PDF_BYTES, { title: "Deep Work" });
+    const b2Res = await app.inject({
+      method: "POST",
+      url: "/api/books",
+      headers: { ...mp2.headers, cookie: cookieA },
+      payload: mp2.payload,
+    });
+    const book2Id = (b2Res.json() as { id: string }).id;
+
+    await app.inject({
+      method: "POST",
+      url: `/api/books/${book1Id}/annotations`,
+      headers: { cookie: cookieA },
+      payload: {
+        colorKey: "yellow",
+        chapterTitle: "Chapter 1",
+        location: "page:12",
+        textQuote: "Half-Kelly sizing balances compounding and drawdown.",
+        noteMarkdown: "Apply to momentum portfolio",
+      },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/books/${book2Id}/annotations`,
+      headers: { cookie: cookieA },
+      payload: {
+        colorKey: "blue",
+        chapterTitle: "Rule 1",
+        location: "page:4",
+        textQuote: "Deliberate focus compounds skill acquisition.",
+        noteMarkdown: "Schedule 90-min blocks",
+      },
+    });
+
+    // Unfiltered GET /api/annotations returns all annotations across user books
+    const listAll = await app.inject({
+      method: "GET",
+      url: "/api/annotations",
+      headers: { cookie: cookieA },
+    });
+    expect(listAll.statusCode).toBe(200);
+    expect(listAll.json()).toHaveLength(2);
+
+    // Keyword search matching noteMarkdown & bookTitle
+    const searchNote = await app.inject({
+      method: "GET",
+      url: "/api/annotations?q=momentum",
+      headers: { cookie: cookieA },
+    });
+    expect(searchNote.statusCode).toBe(200);
+    expect(searchNote.json()).toHaveLength(1);
+
+    // Cross-book keyword search matches both books ("compound")
+    const searchAll = await app.inject({
+      method: "GET",
+      url: "/api/annotations?q=compound",
+      headers: { cookie: cookieA },
+    });
+    expect(searchAll.statusCode).toBe(200);
+    const allItems = searchAll.json() as Array<{ bookTitle: string; colorKey: string }>;
+    expect(allItems).toHaveLength(2);
+    expect(allItems.map((i) => i.bookTitle).sort()).toEqual(["Deep Work", "Quantitative Trading"]);
+
+    // Color filter narrows to blue only
+    const searchBlue = await app.inject({
+      method: "GET",
+      url: "/api/annotations?q=compound&color=blue",
+      headers: { cookie: cookieA },
+    });
+    expect(searchBlue.statusCode).toBe(200);
+    const blueItems = searchBlue.json() as Array<{ bookTitle: string; colorKey: string }>;
+    expect(blueItems).toHaveLength(1);
+    expect(blueItems[0]).toMatchObject({ bookTitle: "Deep Work", colorKey: "blue" });
+
+    // User B sees 0 annotations (multi-tenant IDOR isolation)
+    const resB = await app.inject({
+      method: "GET",
+      url: "/api/annotations?q=compound",
+      headers: { cookie: cookieB },
+    });
+    expect(resB.statusCode).toBe(200);
+    expect(resB.json()).toEqual([]);
+  });
 });

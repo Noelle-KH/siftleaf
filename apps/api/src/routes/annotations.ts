@@ -39,6 +39,20 @@ export async function registerAnnotationRoutes(
   const { authService, annotationService, storage } = options;
   const requireAuth = createRequireAuth(authService);
 
+  app.get<{ Querystring: { q?: string; color?: string } }>(
+    "/api/annotations",
+    { preHandler: requireAuth },
+    async (request) => {
+      const colorParsed = request.query.color
+        ? HighlightColorKeySchema.safeParse(request.query.color)
+        : null;
+      return annotationService.searchAnnotations(request.currentUser!.id, {
+        q: request.query.q || undefined,
+        color: colorParsed?.success ? colorParsed.data : undefined,
+      });
+    },
+  );
+
   app.get<{ Params: { id: string } }>(
     "/api/books/:id/annotations",
     { preHandler: requireAuth },

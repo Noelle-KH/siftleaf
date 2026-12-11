@@ -289,4 +289,84 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
 
     vi.restoreAllMocks();
   });
+
+  it("renders EPUB inline runs and images, and opens quick-edit popover on clicking an existing highlight mark", () => {
+    const onUpdateHighlight = vi.fn();
+    const onDeleteHighlight = vi.fn();
+
+    render(
+      <ReaderShell
+        title="Rich EPUB"
+        format="epub"
+        chapters={[
+          {
+            id: "ch-rich",
+            title: "Rich Chapter",
+            text: "Use bold and code here.",
+            blocks: [
+              {
+                type: "paragraph",
+                text: "Use bold and code here.",
+                runs: [
+                  { text: "Use " },
+                  { text: "bold", bold: true },
+                  { text: " and " },
+                  { text: "code", code: true },
+                  { text: " here." },
+                ],
+              },
+              {
+                type: "image",
+                src: "blob:test-figure",
+                alt: "Figure 1",
+              },
+            ],
+          },
+        ]}
+        highlights={[
+          {
+            id: "ann-1",
+            colorKey: "yellow",
+            textQuote: "bold",
+            noteMarkdown: "Existing note",
+          },
+        ]}
+        onUpdateHighlight={onUpdateHighlight}
+        onDeleteHighlight={onDeleteHighlight}
+      />,
+    );
+
+    // Renders inline <strong>, <code>, and <img>
+    expect(document.querySelector("strong")?.textContent).toBe("bold");
+    expect(document.querySelector("code")?.textContent).toBe("code");
+    const img = screen.getByRole("img", { name: "Figure 1" });
+    expect(img).toHaveAttribute("src", "blob:test-figure");
+
+    // Click existing <mark> -> opens quick-edit popover
+    const mark = document.querySelector("mark[data-annotation-id='ann-1']");
+    expect(mark).not.toBeNull();
+    fireEvent.click(mark!);
+
+    const popover = screen.getByTestId("mark-quick-popover");
+    expect(popover).toBeInTheDocument();
+
+    // Quick recolor
+    const recolorBtns = screen.getAllByRole("button", { name: /改色為/i });
+    fireEvent.click(recolorBtns[1]!);
+    expect(onUpdateHighlight).toHaveBeenCalledWith("ann-1", { colorKey: "blue" });
+
+    // Quick edit note & save
+    fireEvent.change(screen.getByLabelText("快速編輯心得"), {
+      target: { value: "Updated inline note" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "儲存心得" }));
+    expect(onUpdateHighlight).toHaveBeenCalledWith("ann-1", {
+      noteMarkdown: "Updated inline note",
+    });
+
+    // Re-open and delete
+    fireEvent.click(mark!);
+    fireEvent.click(screen.getByRole("button", { name: "刪除劃線" }));
+    expect(onDeleteHighlight).toHaveBeenCalledWith("ann-1");
+  });
 });

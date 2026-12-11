@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **M11 進階 EPUB 排版與跨書全域筆記庫**：
+  - `epubParser` 與 `ChapterBlock` 擴充支援行內格式（`strong`／`em`／`code`）安全解析與 EPUB ZIP 內插圖 Blob URL 還原（切換書籍／卸載自動呼叫 `revokeEpubObjectUrls` 釋放記憶體）。
+  - `ReaderShell` 支援在閱讀畫布直接點擊既有螢光筆 `<mark>` 彈出精簡快速編輯浮層（一鍵改色、快速編輯心得、刪除劃線）。
+  - 後端新增多租戶隔離之 `GET /api/annotations?q=&color=` 跨書查詢端點；前端新增 `/notes` 路由與 `GlobalNotesView` 跨書全域筆記庫，支援關鍵字與 5 色語意檢索並一鍵開書跳轉原文位置。
 - **M10 Obsidian 自訂模板、書庫標籤與 AI 用量閉環**：
   - 新增 `GET /api/stats/ai-usage` 多租戶隔離端點與 `AiUsageStatsSchema`，並在 `StatsDashboard` 呈現「BYOK AI 用量統計」（今日／本月／累計 Tokens 與請求次數）。
   - 書庫（`LibraryView`）新增格式篩選（EPUB / PDF）、`#標籤` chips 篩選與書籍卡片行內編輯（書名／作者／Area／多標籤）。
