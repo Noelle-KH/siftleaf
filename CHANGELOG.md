@@ -5,6 +5,23 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **M6（Phase A）整體使用感與互動打磨**：
+  - 閱讀器工具列新增「**Aa 外觀設定**」即時浮層，支援當下切換主題（淺色／深色／暖紙）、字體（無襯線／明體）、字級（`16–22px`）與行距（`1.6–2.0`），並與 `AppearanceProvider` CSS Variables 及後端偏好設定即時同步。
+  - 閱讀器工具列下方新增 `2px` 閱讀進度條；上傳彈窗、快捷鍵速查表、外觀浮層與 Obsidian 匯出彈窗全面支援 `Esc` 鍵與點擊遮罩關閉。
+  - 書庫新增「**全部**」分頁、排序（最近閱讀／閱讀進度／書名 A→Z）、格式 Badge（`EPUB`/`PDF`）、視覺進度條與空書庫上傳 CTA；書籍與筆記刪除均改為**二次確認**防誤刪。
+  - `UploadBookModal` 補齊 **Drag & Drop 拖放上傳** 與「上傳完成後立即開啟閱讀」選項。
+  - `ObsidianExportModal` 升級為置中大彈窗，新增「**一鍵複製 Markdown**」，下載檔名改採書名 slug（`<slug>.md` / `<slug>-cards.zip`）。
+  - 設定頁主題與強調色改為中文語意名稱與色票圓點預覽。
+
+### Fixed
+- 修正圖片／連續捲動 PDF 開啟或從純文字模式切回原版 PDF 時先閃現第 1 頁再跳轉進度的問題（改於載入時預留基準頁面高度並以 `useLayoutEffect` 在繪製前同步捲動定位）。
+- 修正切換書籍時 `BookSummaryEditor` 殘留上一本書領域與總結內容的狀態同步問題。
+- 修正 `ReaderShell` 段落行高覆蓋 `--reader-line-height` CSS Variable 的問題。
+- 修正 `playwright.config.ts` 未設定 `workers: 1` 導致 Desktop／Mobile E2E 並行競爭本地帳號偏好設定的問題。
+
 ## [1.2.0] - 2026-12-09
 
 ### Added

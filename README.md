@@ -3,16 +3,16 @@
 **極致專注的 EPUB / PDF 閱讀器，串連 BYOK AI 輔助與可客製化 Obsidian 知識匯出。**  
 Distraction-free EPUB / PDF reader with BYOK AI assistance and customizable Obsidian export.
 
-## 核心功能（v1.2.0）
+## 核心功能
 
-- **極致專注閱讀體驗（Focus Mode）**：開書預設收合左右側欄，支援 **Light / Dark / Sepia** 三套閱讀主題、**4 色可切換主強調色**、明體／無襯線字體切換，以及預設 **分頁／連續捲動** 閱讀模式。
+- **極致專注閱讀體驗（Focus Mode）**：開書預設收合左右側欄，閱讀器頂部提供 **Aa 即時外觀設定**（淺色／深色／暖紙主題、無襯線／明體字體、字級 `16–22px`、行距 `1.6–2.0`）、**4 色可切換主強調色**、2px 閱讀進度條、預設 **分頁／連續捲動** 模式，以及所有彈窗 `Esc`／遮罩關閉。
 - **真實 EPUB 與 PDF 閱讀器**：
   - EPUB 章節解析（`jszip`）、跨章節全文搜尋與進度自動還原。
-  - PDF 真實渲染（`pdfjs-dist`）、動態目錄（Outline／頁碼）、透明選字層、拖曳區域截圖（`S`）與 AI OCR 辨識。
+  - PDF 真實渲染（`pdfjs-dist`）、零閃現進度定位、動態目錄（Outline／頁碼）、透明選字層、拖曳區域截圖（`S`）與 AI OCR 辨識。
   - **整份掃描／圖片 PDF 轉文字檢視（OCR Text View）**：自動依座標重組易讀段落，與原版 PDF 進度雙向同步並自動快取還原。
-- **5 色語意螢光筆與書庫流轉**：自訂 5 色語意標籤名稱與排序、反白選字浮動劃線工具列、側欄依顏色篩選筆記、Inbox / Later / Archive 書庫流程與閒置自動暫停的閱讀時間統計。
+- **5 色語意螢光筆與書庫流轉**：自訂 5 色語意標籤名稱與排序、反白選字浮動劃線工具列、側欄依顏色篩選筆記、Inbox / Later / Archive / 全部檢視、排序與視覺進度條、拖曳上傳（含上傳後立即閱讀）、防誤刪二次確認與閒置自動暫停的閱讀時間統計。
 - **BYOK AI 輔助（AES-256-GCM 加密）**：支援 **OpenAI / Gemini / Claude / OpenAI-Compatible**，提供即時選段解釋／翻譯（SSE 串流）、長書 Map-Reduce 摘要、圖片 Vision OCR 與原子卡片拆解；金鑰全程加密儲存，API 僅回傳遮罩。
-- **Obsidian 雙形態匯出**：支援 **形態 A（整書知識筆記，可選章節／語意分組）** 與 **形態 B（原子卡片 `.zip` 打包）**，含截圖相對路徑 `assets/<slug>/fig-01.png` 與即時預覽。
+- **Obsidian 雙形態匯出**：置中預覽大彈窗支援 **形態 A（整書知識筆記，可選章節／語意分組）** 與 **形態 B（原子卡片 `.zip` 打包）**，含截圖相對路徑 `assets/<slug>/fig-01.png`、**一鍵複製 Markdown** 與書名 slug 檔名下載。
 - **雲端零固定月費架構**：支援 **Cloudflare Pages + Render + Turso (libSQL) + Cloudflare R2** 正式環境轉接器。
 
 ## Monorepo 架構
@@ -48,7 +48,7 @@ pnpm dev
 ```bash
 pnpm typecheck       # TypeScript Strict 型別檢查
 pnpm lint            # ESLint 靜態檢查
-pnpm test            # 單元與整合測試（84 tests）
+pnpm test            # 單元與整合測試（91 tests）
 pnpm test:coverage   # 覆蓋率門檻檢查（Shared ≥95%、API ≥85%、Web ≥80%）
 pnpm build           # 全專案正式建置
 pnpm test:e2e        # Playwright E2E（Desktop & Mobile，需先啟動 pnpm dev）
