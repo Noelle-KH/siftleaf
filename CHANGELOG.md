@@ -5,9 +5,14 @@ All notable changes to **Siftleaf** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-11
 
 ### Added
+- **M8（Phase C）BYOK AI 真串流與完整體驗整合**：
+  - **前後端真串流 SSE**（`apps/api/src/routes/ai.ts`、`apps/web/src/lib/sse.ts`）：後端升級為 `Readable.from` 即時串流推送，前端以 `ReadableStream` + `TextDecoder` 逐段即時呈現 AI 回覆。
+  - **選字浮動工具列擴充**（`HighlightToolbar.tsx`）：新增「**翻譯**」與行內「**提問**」輸入框，並加入視窗邊界防溢出定位、不換行排版與點擊外部／取消選取自動收合。
+  - **右側 AI 助手完整串接**（`App.tsx`）：新增「**本章摘要**」、「**全書摘要（Map-Reduce）**」、「**AI 拆解原子卡片**」（真實草稿直送 `ObsidianExportModal` 形態 B），以及 AI 回覆「**存入筆記**」與「**填入整書總結**」一鍵動作。
+  - **多供應商 BYOK 設定與連線測試**（`ByokSettingsCard.tsx`）：支援切換 OpenAI / Google Gemini / Anthropic Claude / OpenAI 相容自訂端點（含 `Base URL` 與 `POST /api/ai/config/test` 連線測試）。
 - **M7（Phase B）核心閱讀排版與筆記閉環**：
   - **EPUB 語意排版安全保留**（`packages/shared` `ChapterBlock`、`epubParser.ts`、`ReaderShell.tsx`）：解析並渲染 `h2`/`h3`、`p`、`blockquote`、`ul`/`ol` 結構，剝除 `<script>`／`<style>` 並維持 `<mark>` 螢光筆高亮。
   - **原版 PDF 選字劃線、符合寬度與頁碼跳轉**（`PdfReaderCanvas.tsx`）：電子版 PDF 透明文字層反白選字支援彈出浮動 `HighlightToolbar`，並新增「頁碼直接輸入跳轉」與「符合寬度（Fit Width）」縮放控制。
@@ -25,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 修正圖片／連續捲動 PDF 開啟或從純文字模式切回原版 PDF 時先閃現第 1 頁再跳轉進度的問題（改於載入時預留基準頁面高度並以 `useLayoutEffect` 在繪製前同步捲動定位）。
 - 修正切換書籍時 `BookSummaryEditor` 殘留上一本書領域與總結內容的狀態同步問題。
 - 修正 `ReaderShell` 段落行高覆蓋 `--reader-line-height` CSS Variable 的問題。
-- 修正 `playwright.config.ts` 未設定 `workers: 1` 導致 Desktop／Mobile E2E 並行競爭本地帳號偏好設定的問題。
+- 修正 `playwright.config.ts` 未設定 `workers: 1` 導致 Desktop／Mobile E2E 並行競爭本地帳號偏好設定的問題，並補上自動 `webServer` 起停設定。
+- 修正選字浮動工具列靠近頁面右邊緣時被擠壓換行，以及取消選取後未自動收合的問題。
 
 ## [1.2.0] - 2026-12-09
 

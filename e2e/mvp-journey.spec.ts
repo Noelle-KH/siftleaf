@@ -232,10 +232,13 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await expect(page.getByTestId("ai-assistant-response")).toBeVisible();
     await expect(page.getByTestId("ai-assistant-response")).toContainText("Insight:");
 
-    // Right sidebar: color filter + save summary + Obsidian export live preview & download
+    // Right sidebar: color filter + save summary + AI synthesize atomic cards + Obsidian export live preview & download
     await expect(page.getByTestId("notes-color-filter")).toBeVisible();
     await page.getByLabel("整書讀後總結").fill("## E2E Summary\nCompounding works.");
     await page.getByRole("button", { name: "儲存總結" }).click();
+
+    await page.getByRole("button", { name: "AI 拆解原子卡片" }).click();
+    await expect(page.getByText(/已生成 \d+ 張原子卡片/)).toBeVisible();
 
     await page.getByRole("button", { name: "開啟 Obsidian 匯出預覽" }).click();
     const preview = page.getByTestId("obsidian-live-preview");

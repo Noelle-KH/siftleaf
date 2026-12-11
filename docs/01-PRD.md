@@ -122,10 +122,10 @@
 ### FR-08：AI 閱讀輔助引擎（BYOK + 預留商業化配額層）
 - **描述**：以自備 API Key（BYOK）為核心提供深度閱讀 AI 輔助，且後端以統一 Provider 抽象層實作。
 - **驗收標準（AC）**：
-  - [ ] **完整 BYOK 設定表單**：設定頁支援選擇 AI Provider（OpenAI、Google Gemini、Anthropic Claude、自訂 OpenAI-compatible）、填入自訂 `Base URL`（相容模式）、Model 名稱與 API Key，並提供「**測試連線**（`POST /api/ai/config/test`）」即時驗證結果。
-  - [ ] **選段即時串流互動**：選取書中文字後，浮動工具列提供「解釋」、「翻譯」與「自訂提問」，前後端皆採**真實 SSE 逐字／逐段串流**顯示，並支援「**一鍵存入筆記**」。
-  - [ ] **章節／全書摘要 UI 串接**：右側 AI 助手面板提供「本章摘要」與「全書摘要（Map-Reduce）」一鍵觸發按鈕，並可一鍵將結果填入整書讀後總結。
-  - [ ] **原子卡片拆解 UI 串接**：右側 AI 助手與 Obsidian 匯出流程直接呼叫 `POST /api/ai/synthesize`，將本書真實劃線與心得拆解為原子卡片草稿（取代固定範例假資料）。
+  - [x] **完整 BYOK 設定表單**：設定頁支援選擇 AI Provider（OpenAI、Google Gemini、Anthropic Claude、自訂 OpenAI-compatible）、填入自訂 `Base URL`（相容模式）、Model 名稱與 API Key，並提供「**測試連線**（`POST /api/ai/config/test`）」即時驗證結果。
+  - [x] **選段即時串流互動**：選取書中文字後，浮動工具列提供「解釋」、「翻譯」與「自訂提問」，前後端皆採**真實 SSE 逐字／逐段串流**顯示，並支援「**一鍵存入筆記**」。
+  - [x] **章節／全書摘要 UI 串接**：右側 AI 助手面板提供「本章摘要」與「全書摘要（Map-Reduce）」一鍵觸發按鈕，並可一鍵將結果填入整書讀後總結。
+  - [x] **原子卡片拆解 UI 串接**：右側 AI 助手與 Obsidian 匯出流程直接呼叫 `POST /api/ai/synthesize`，將本書真實劃線與心得拆解為原子卡片草稿（取代固定範例假資料）。
   - [x] 未設定 API Key 時，所有非 AI 功能仍可 100% 正常運作，點擊 AI 功能時提供明確引導至設定頁。
 
 ### FR-09：Obsidian 客製化匯出引擎
@@ -133,7 +133,7 @@
 - **驗收標準（AC）**：
   - [x] **可編輯模板引擎**：支援變數插值、YAML 特殊字元轉義、章節／語意分組與相對路徑圖片前綴。
   - [x] **形態 A — 整書知識筆記匯出**：產出單份結構化 `.md`（含 PDF 截圖時自動打包 `.zip` 與 `assets/<slug>/` 相對路徑）。
-  - [ ] **形態 B — 原子卡片批次匯出（AI 輔助）**：串接 AI 拆解結果，支援逐張預覽、微調內容並打包下載 `.zip`。
+  - [x] **形態 B — 原子卡片批次匯出（AI 輔助）**：串接 AI 拆解結果，支援逐張預覽、微調內容並打包下載 `.zip`。
   - [x] **置中大彈窗與便利匯出**：Obsidian 匯出改為置中 Dialog（非擠在窄側欄內），提供即時 Markdown 預覽、「**一鍵複製 Markdown**」，且下載檔名自動採用書名 slug（如 `<book-slug>.md` / `<book-slug>-cards.zip`）。
 
 ---

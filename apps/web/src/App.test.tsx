@@ -46,4 +46,46 @@ describe("App workbench", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("synthesizes real AI atomic cards and passes them to ObsidianExportModal instead of hardcoded mock data", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).includes("/api/ai/synthesize")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            cards: [
+              {
+                title: "Compounding Focus",
+                tags: ["deep-work"],
+                coreInsight: "Uninterrupted blocks compound learning speed.",
+                relatedLinks: ["[[Productivity]]"],
+                source: "Siftleaf Demo Book",
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App initialUser={TEST_USER} skipInitialFetch />);
+    fireEvent.click(screen.getByRole("button", { name: "閱讀器" }));
+    fireEvent.click(screen.getByRole("button", { name: "筆記" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "AI 拆解原子卡片" }));
+    expect(await screen.findByText(/已生成 1 張原子卡片/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "開啟 Obsidian 匯出預覽" }));
+    fireEvent.click(screen.getByRole("tab", { name: /形態 B/ }));
+    expect(screen.getByTestId("obsidian-live-preview").textContent).toContain(
+      "# Compounding Focus",
+    );
+    expect(screen.getByTestId("obsidian-live-preview").textContent).not.toContain(
+      "Focus First Reading",
+    );
+
+    vi.unstubAllGlobals();
+  });
 });
