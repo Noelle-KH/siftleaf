@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export interface BookSummaryEditorProps {
   initialArea: string;
@@ -9,6 +9,14 @@ export interface BookSummaryEditorProps {
 export function BookSummaryEditor({ initialArea, initialSummary, onSave }: BookSummaryEditorProps) {
   const [area, setArea] = useState(initialArea);
   const [summaryMarkdown, setSummaryMarkdown] = useState(initialSummary);
+
+  useEffect(() => {
+    setArea(initialArea);
+  }, [initialArea]);
+
+  useEffect(() => {
+    setSummaryMarkdown(initialSummary);
+  }, [initialSummary]);
 
   return (
     <section

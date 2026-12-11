@@ -1,27 +1,75 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
 
 export interface UploadBookModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onUpload: (payload: { file: File; title: string; author: string }) => Promise<void> | void;
+  onUpload: (payload: {
+    file: File;
+    title: string;
+    author: string;
+  }) => Promise<string | void> | string | void;
+  onOpenBook?: (bookId: string) => void;
 }
 
-export function UploadBookModal({ isOpen, onClose, onUpload }: UploadBookModalProps) {
+export function UploadBookModal({ isOpen, onClose, onUpload, onOpenBook }: UploadBookModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
+  const [openImmediately, setOpenImmediately] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] ?? null;
+  const applySelectedFile = (file: File | null) => {
     setSelectedFile(file);
     setError(null);
     if (file && !title) {
       setTitle(file.name.replace(/\.(epub|pdf)$/i, ""));
+    }
+  };
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    applySelectedFile(e.target.files?.[0] ?? null);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer?.files?.[0] ?? null;
+    if (file) {
+      applySelectedFile(file);
     }
   };
 
@@ -33,16 +81,20 @@ export function UploadBookModal({ isOpen, onClose, onUpload }: UploadBookModalPr
     }
     setSubmitting(true);
     try {
-      await onUpload({
+      const createdId = await onUpload({
         file: selectedFile,
         title: title.trim() || selectedFile.name.replace(/\.(epub|pdf)$/i, ""),
         author: author.trim(),
       });
+      const shouldOpen = openImmediately && typeof createdId === "string" && createdId.length > 0;
       setSelectedFile(null);
       setTitle("");
       setAuthor("");
       setError(null);
       onClose();
+      if (shouldOpen) {
+        onOpenBook?.(createdId);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -55,6 +107,9 @@ export function UploadBookModal({ isOpen, onClose, onUpload }: UploadBookModalPr
       aria-label="上傳書籍"
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "rgba(0, 0, 0, 0.45)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <form
         onSubmit={handleSubmit}
@@ -84,10 +139,14 @@ export function UploadBookModal({ isOpen, onClose, onUpload }: UploadBookModalPr
         </div>
 
         <div
-          className="p-5 border border-dashed text-center space-y-2"
+          data-testid="upload-dropzone"
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className="p-5 border border-dashed text-center space-y-2 transition-colors"
           style={{
-            backgroundColor: "var(--bg-surface)",
-            borderColor: "var(--border-strong)",
+            backgroundColor: isDragging ? "var(--accent-subtle)" : "var(--bg-surface)",
+            borderColor: isDragging ? "var(--accent-primary)" : "var(--border-strong)",
             borderRadius: "var(--radius-md)",
           }}
         >
@@ -115,7 +174,7 @@ export function UploadBookModal({ isOpen, onClose, onUpload }: UploadBookModalPr
           <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {selectedFile
               ? `已選擇：${selectedFile.name} (${Math.max(1, Math.round(selectedFile.size / 1024))} KB)`
-              : "支援單檔 ≤ 100MB 之 EPUB 與 PDF"}
+              : "拖曳檔案至此處，或點擊選擇（單檔 ≤ 100MB）"}
           </p>
         </div>
 
@@ -161,6 +220,20 @@ export function UploadBookModal({ isOpen, onClose, onUpload }: UploadBookModalPr
           <p className="text-xs" style={{ color: "var(--status-danger)" }}>
             {error}
           </p>
+        )}
+
+        {onOpenBook && (
+          <label
+            className="flex items-center gap-2 text-xs cursor-pointer"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <input
+              type="checkbox"
+              checked={openImmediately}
+              onChange={(e) => setOpenImmediately(e.target.checked)}
+            />
+            上傳完成後立即開啟閱讀
+          </label>
         )}
 
         <div className="flex justify-end gap-2">

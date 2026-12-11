@@ -83,8 +83,8 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
 
     // Settings: switch theme, accent, serif font, default reading mode, and save BYOK key
     await page.getByRole("button", { name: "設定" }).click();
-    await page.getByRole("button", { name: "sepia" }).click();
-    await page.getByRole("button", { name: "sage" }).click();
+    await page.getByRole("button", { name: /暖紙/ }).click();
+    await page.getByRole("button", { name: /鼠尾草綠/ }).click();
     await page.getByRole("button", { name: "明體／襯線" }).click();
     await page.getByRole("button", { name: "連續捲動" }).click();
 
@@ -107,8 +107,8 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     // Reset back to light / blue / sans for clean visual baseline
     await page.getByRole("button", { name: "設定" }).click();
     await expect(page.getByText("目前已設定金鑰：sk-proj-...8a2f")).toBeVisible();
-    await page.getByRole("button", { name: "light", exact: true }).click();
-    await page.getByRole("button", { name: "blue", exact: true }).click();
+    await page.getByRole("button", { name: /淺色/ }).click();
+    await page.getByRole("button", { name: /沉穩藍/ }).click();
     await page.getByRole("button", { name: "無襯線（預設）" }).click();
     await page.getByRole("button", { name: "分頁模式" }).click();
 
@@ -257,20 +257,29 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     ]);
     expect(downloadB.suggestedFilename()).toContain(".zip");
 
-    // Delete highlight note
+    // Close Obsidian centered modal before deleting highlight note
+    await page.getByRole("button", { name: "關閉匯出視窗" }).click();
+
+    // Delete highlight note (2-step confirm)
     const deleteNoteBtn = page.getByRole("button", { name: /刪除筆記/i }).first();
     await expect(deleteNoteBtn).toBeVisible();
     await deleteNoteBtn.click();
+    await page
+      .getByRole("button", { name: /確認刪除筆記/i })
+      .first()
+      .click();
     await expect(page.getByRole("button", { name: /刪除筆記/i })).toHaveCount(0);
 
     // Verify Reading Stats tab reflects completed book count >= 1
     await page.getByRole("button", { name: "閱讀統計" }).click();
     await expect(page.getByText("已完讀書籍")).toBeVisible();
 
-    // Clean up test EPUB
+    // Clean up test EPUB (2-step confirm)
     await page.getByRole("button", { name: "書庫" }).click();
-    await page.locator("li", { hasText: epubTitle }).getByRole("button", { name: "刪除" }).click();
-    await expect(page.locator("li", { hasText: epubTitle })).toBeHidden();
+    const epubRow = page.locator("li", { hasText: epubTitle });
+    await epubRow.getByRole("button", { name: "刪除" }).click();
+    await epubRow.getByRole("button", { name: "確認刪除" }).click();
+    await expect(epubRow).toBeHidden();
   });
 
   test("Journey 3: Real PDF Upload, Canvas Rendering, Zoom, Scroll/Page Toggle & Drag Crop Screenshot (FR-02, FR-05, FR-07)", async ({
@@ -372,9 +381,13 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await page.getByRole("button", { name: "辨識圖片文字 (OCR)" }).first().click();
     await expect(page.getByText(/OCR\] Extracted text from PDF crop/)).toBeVisible();
 
-    // Delete crop note, test full-PDF Text View (OCR) conversion, sync & reopen persistence
+    // Delete crop note (2-step confirm), test full-PDF Text View (OCR) conversion, sync & reopen persistence
     await page
       .getByRole("button", { name: /刪除筆記/i })
+      .first()
+      .click();
+    await page
+      .getByRole("button", { name: /確認刪除筆記/i })
       .first()
       .click();
     await expect(cropImg).toBeHidden();
@@ -409,7 +422,9 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await expect(page.getByTestId("pdf-page-2")).toBeVisible();
 
     await page.getByRole("button", { name: "書庫" }).click();
-    await page.locator("li", { hasText: pdfTitle }).getByRole("button", { name: "刪除" }).click();
-    await expect(page.locator("li", { hasText: pdfTitle })).toBeHidden();
+    const pdfRow = page.locator("li", { hasText: pdfTitle });
+    await pdfRow.getByRole("button", { name: "刪除" }).click();
+    await pdfRow.getByRole("button", { name: "確認刪除" }).click();
+    await expect(pdfRow).toBeHidden();
   });
 });

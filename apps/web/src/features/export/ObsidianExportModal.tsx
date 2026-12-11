@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   renderAtomicCardMarkdown,
   renderBookNoteMarkdown,
@@ -22,6 +22,7 @@ export interface ObsidianExportModalProps {
   annotations: readonly ExportAnnotationItem[];
   atomicCards: readonly AtomicCardDraft[];
   onExport: (payload: ExportRequestPayload) => void;
+  onClose?: () => void;
 }
 
 export function ObsidianExportModal({
@@ -35,10 +36,24 @@ export function ObsidianExportModal({
   annotations,
   atomicCards,
   onExport,
+  onClose,
 }: ObsidianExportModalProps) {
   const [mode, setMode] = useState<"book_note" | "atomic_card">("book_note");
   const [groupBy, setGroupBy] = useState<"chapter" | "color">("chapter");
   const [selectedCardIdx, setSelectedCardIdx] = useState(0);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!onClose) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   const previewMarkdown = useMemo(() => {
     if (mode === "book_note") {
@@ -80,53 +95,85 @@ export function ObsidianExportModal({
     }
   };
 
-  return (
+  const handleCopyMarkdown = async () => {
+    try {
+      await navigator.clipboard?.writeText(previewMarkdown);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors in non-secure contexts
+    }
+  };
+
+  const content = (
     <section
       role="dialog"
+      aria-modal={onClose ? "true" : undefined}
       aria-label="Obsidian 匯出"
-      className="p-6 border space-y-4 max-w-2xl"
+      className="w-full max-w-3xl p-6 border space-y-4 shadow-lg"
       style={{
         backgroundColor: "var(--bg-elevated)",
         borderColor: "var(--border-subtle)",
         borderRadius: "var(--radius-lg)",
+        color: "var(--text-primary)",
       }}
     >
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">匯出至 Obsidian</h2>
-        <div role="tablist" className="flex gap-2">
-          <button
-            role="tab"
-            aria-selected={mode === "book_note"}
-            type="button"
-            onClick={() => setMode("book_note")}
-            className="px-3 py-1 text-xs font-medium border cursor-pointer"
-            style={{
-              borderRadius: "var(--radius-sm)",
-              borderColor: mode === "book_note" ? "var(--accent-primary)" : "var(--border-subtle)",
-              backgroundColor: mode === "book_note" ? "var(--accent-subtle)" : "var(--bg-surface)",
-              color: mode === "book_note" ? "var(--accent-primary)" : "var(--text-secondary)",
-            }}
-          >
-            形態 A：整書知識筆記
-          </button>
-          <button
-            role="tab"
-            aria-selected={mode === "atomic_card"}
-            type="button"
-            onClick={() => setMode("atomic_card")}
-            className="px-3 py-1 text-xs font-medium border cursor-pointer"
-            style={{
-              borderRadius: "var(--radius-sm)",
-              borderColor:
-                mode === "atomic_card" ? "var(--accent-primary)" : "var(--border-subtle)",
-              backgroundColor:
-                mode === "atomic_card" ? "var(--accent-subtle)" : "var(--bg-surface)",
-              color: mode === "atomic_card" ? "var(--accent-primary)" : "var(--text-secondary)",
-            }}
-          >
-            形態 B：原子卡片批次
-          </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <h2 className="text-base font-semibold">匯出至 Obsidian</h2>
+          <div role="tablist" className="flex gap-2">
+            <button
+              role="tab"
+              aria-selected={mode === "book_note"}
+              type="button"
+              onClick={() => setMode("book_note")}
+              className="px-3 py-1 text-xs font-medium border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor:
+                  mode === "book_note" ? "var(--accent-primary)" : "var(--border-subtle)",
+                backgroundColor:
+                  mode === "book_note" ? "var(--accent-subtle)" : "var(--bg-surface)",
+                color: mode === "book_note" ? "var(--accent-primary)" : "var(--text-secondary)",
+              }}
+            >
+              形態 A：整書知識筆記
+            </button>
+            <button
+              role="tab"
+              aria-selected={mode === "atomic_card"}
+              type="button"
+              onClick={() => setMode("atomic_card")}
+              className="px-3 py-1 text-xs font-medium border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor:
+                  mode === "atomic_card" ? "var(--accent-primary)" : "var(--border-subtle)",
+                backgroundColor:
+                  mode === "atomic_card" ? "var(--accent-subtle)" : "var(--bg-surface)",
+                color: mode === "atomic_card" ? "var(--accent-primary)" : "var(--text-secondary)",
+              }}
+            >
+              形態 B：原子卡片批次
+            </button>
+          </div>
         </div>
+
+        {onClose && (
+          <button
+            type="button"
+            aria-label="關閉匯出視窗"
+            onClick={onClose}
+            className="px-2.5 py-1 text-xs border cursor-pointer"
+            style={{
+              borderRadius: "var(--radius-sm)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            關閉
+          </button>
+        )}
       </div>
 
       {mode === "book_note" ? (
@@ -139,6 +186,8 @@ export function ObsidianExportModal({
             style={{
               borderRadius: "var(--radius-sm)",
               borderColor: groupBy === "chapter" ? "var(--accent-primary)" : "var(--border-subtle)",
+              backgroundColor: groupBy === "chapter" ? "var(--accent-subtle)" : "transparent",
+              color: groupBy === "chapter" ? "var(--accent-primary)" : "var(--text-primary)",
             }}
           >
             依章節順序
@@ -150,6 +199,8 @@ export function ObsidianExportModal({
             style={{
               borderRadius: "var(--radius-sm)",
               borderColor: groupBy === "color" ? "var(--accent-primary)" : "var(--border-subtle)",
+              backgroundColor: groupBy === "color" ? "var(--accent-subtle)" : "transparent",
+              color: groupBy === "color" ? "var(--accent-primary)" : "var(--text-primary)",
             }}
           >
             依螢光筆語意
@@ -177,7 +228,7 @@ export function ObsidianExportModal({
 
       <pre
         data-testid="obsidian-live-preview"
-        className="p-4 border text-xs overflow-auto max-h-72 whitespace-pre-wrap"
+        className="p-4 border text-xs overflow-auto max-h-96 whitespace-pre-wrap"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
@@ -188,7 +239,20 @@ export function ObsidianExportModal({
         {previewMarkdown}
       </pre>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void handleCopyMarkdown()}
+          className="px-3.5 py-2 text-xs font-medium border cursor-pointer"
+          style={{
+            borderRadius: "var(--radius-sm)",
+            borderColor: "var(--border-strong)",
+            backgroundColor: "var(--bg-surface)",
+            color: "var(--text-primary)",
+          }}
+        >
+          {copied ? "已複製 ✓" : "複製 Markdown"}
+        </button>
         <button
           type="button"
           onClick={handleExportClick}
@@ -204,4 +268,21 @@ export function ObsidianExportModal({
       </div>
     </section>
   );
+
+  if (onClose) {
+    return (
+      <div
+        data-testid="obsidian-export-backdrop"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        style={{ backgroundColor: "rgba(0, 0, 0, 0.45)" }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return content;
 }

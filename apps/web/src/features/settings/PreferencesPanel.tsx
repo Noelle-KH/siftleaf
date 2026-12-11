@@ -17,6 +17,19 @@ export interface PreferencesPanelProps {
   onUpdate: (patch: UpdatePreferencesInput) => void;
 }
 
+const THEME_LABELS: Record<ThemeMode, string> = {
+  light: "淺色",
+  dark: "深色",
+  sepia: "暖紙",
+};
+
+const ACCENT_LABELS: Record<AccentMode, string> = {
+  blue: "沉穩藍",
+  amber: "暖琥珀",
+  sage: "鼠尾草綠",
+  mono: "極簡中性",
+};
+
 const FONT_OPTIONS: Array<{ value: FontFamily; label: string }> = [
   { value: "sans", label: "無襯線（預設）" },
   { value: "serif", label: "明體／襯線" },
@@ -87,13 +100,13 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
     >
       <div>
         <h2 className="text-base font-semibold mb-3">閱讀主題</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {THEME_MODES.map((mode) => (
             <button
               key={mode}
               type="button"
               onClick={() => handleThemeChange(mode)}
-              className="px-3 py-1.5 text-xs font-medium border cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border cursor-pointer transition-colors"
               style={{
                 borderRadius: "var(--radius-sm)",
                 borderColor:
@@ -103,7 +116,15 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
                 color: preferences.theme === mode ? "var(--accent-primary)" : "var(--text-primary)",
               }}
             >
-              {mode}
+              <span
+                className="w-3.5 h-3.5 rounded-full border shrink-0"
+                style={{
+                  backgroundColor: `var(--swatch-theme-${mode})`,
+                  borderColor: "var(--border-strong)",
+                }}
+                aria-hidden="true"
+              />
+              {THEME_LABELS[mode]}
             </button>
           ))}
         </div>
@@ -111,13 +132,13 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
 
       <div>
         <h2 className="text-base font-semibold mb-3">主強調色</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {ACCENT_MODES.map((mode) => (
             <button
               key={mode}
               type="button"
               onClick={() => handleAccentChange(mode)}
-              className="px-3 py-1.5 text-xs font-medium border cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium border cursor-pointer transition-colors"
               style={{
                 borderRadius: "var(--radius-sm)",
                 borderColor:
@@ -125,14 +146,19 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
                     ? "var(--accent-primary)"
                     : "var(--border-subtle)",
                 backgroundColor:
-                  preferences.accentColor === mode ? "var(--accent-primary)" : "var(--bg-elevated)",
+                  preferences.accentColor === mode ? "var(--accent-subtle)" : "var(--bg-elevated)",
                 color:
                   preferences.accentColor === mode
-                    ? "var(--accent-contrast)"
+                    ? "var(--accent-primary)"
                     : "var(--text-primary)",
               }}
             >
-              {mode}
+              <span
+                className="w-3 h-3 rounded-full shrink-0"
+                style={{ backgroundColor: `var(--swatch-accent-${mode})` }}
+                aria-hidden="true"
+              />
+              {ACCENT_LABELS[mode]}
             </button>
           ))}
         </div>

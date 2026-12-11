@@ -4,11 +4,14 @@ import { applyAppearance, AppearanceProvider, useAppearance } from "./theme";
 import { SiftleafLogo } from "./SiftleafLogo";
 
 function AppearanceProbe() {
-  const { theme, accent, setTheme, setAccent } = useAppearance();
+  const { theme, accent, fontSize, lineHeight, setTheme, setAccent, setFontSize, setLineHeight } =
+    useAppearance();
   return (
     <div>
       <span data-testid="current-theme">{theme}</span>
       <span data-testid="current-accent">{accent}</span>
+      <span data-testid="current-font-size">{fontSize}</span>
+      <span data-testid="current-line-height">{lineHeight}</span>
       <button type="button" onClick={() => setTheme("sepia")}>
         Set Sepia
       </button>
@@ -18,6 +21,12 @@ function AppearanceProbe() {
       <button type="button" onClick={() => setAccent("sage")}>
         Set Sage
       </button>
+      <button type="button" onClick={() => setFontSize(20)}>
+        Set Font 20
+      </button>
+      <button type="button" onClick={() => setLineHeight(2.0)}>
+        Set LineHeight 2.0
+      </button>
     </div>
   );
 }
@@ -26,6 +35,8 @@ describe("Design System appearance & brand", () => {
   beforeEach(() => {
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("data-accent");
+    document.documentElement.style.removeProperty("--reader-font-size");
+    document.documentElement.style.removeProperty("--reader-line-height");
   });
 
   it("applies default light theme and blue accent to documentElement", () => {
@@ -56,6 +67,25 @@ describe("Design System appearance & brand", () => {
 
     fireEvent.click(screen.getByText("Set Sage"));
     expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
+  });
+
+  it("syncs reader fontSize and lineHeight to CSS custom properties", () => {
+    render(
+      <AppearanceProvider>
+        <AppearanceProbe />
+      </AppearanceProvider>,
+    );
+
+    expect(screen.getByTestId("current-font-size")).toHaveTextContent("18");
+    expect(screen.getByTestId("current-line-height")).toHaveTextContent("1.8");
+    expect(document.documentElement.style.getPropertyValue("--reader-font-size")).toBe("18px");
+    expect(document.documentElement.style.getPropertyValue("--reader-line-height")).toBe("1.8");
+
+    fireEvent.click(screen.getByText("Set Font 20"));
+    expect(document.documentElement.style.getPropertyValue("--reader-font-size")).toBe("20px");
+
+    fireEvent.click(screen.getByText("Set LineHeight 2.0"));
+    expect(document.documentElement.style.getPropertyValue("--reader-line-height")).toBe("2");
   });
 
   it("supports direct DOM attribute application via applyAppearance", () => {

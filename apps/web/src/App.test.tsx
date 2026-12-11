@@ -30,10 +30,10 @@ describe("App workbench", () => {
 
     // Switch to Settings and toggle theme/accent
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    fireEvent.click(screen.getByRole("button", { name: "sepia" }));
+    fireEvent.click(screen.getByRole("button", { name: /暖紙/ }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("sepia");
 
-    fireEvent.click(screen.getByRole("button", { name: "amber" }));
+    fireEvent.click(screen.getByRole("button", { name: /暖琥珀/ }));
     expect(document.documentElement.getAttribute("data-accent")).toBe("amber");
 
     // Switch to Reader (Focus Mode by default)

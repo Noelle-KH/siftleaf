@@ -31,4 +31,29 @@ describe("UploadBookModal", () => {
       author: "",
     });
   });
+
+  it("supports drag-and-drop file selection and closes on Escape or backdrop click", () => {
+    const onClose = vi.fn();
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+
+    render(<UploadBookModal isOpen onClose={onClose} onUpload={onUpload} />);
+
+    const dropzone = screen.getByTestId("upload-dropzone");
+    const droppedFile = new File(["PK\x03\x04test"], "Deep-Work.epub", {
+      type: "application/epub+zip",
+    });
+
+    fireEvent.dragOver(dropzone, { dataTransfer: { files: [droppedFile] } });
+    fireEvent.drop(dropzone, { dataTransfer: { files: [droppedFile] } });
+
+    expect(screen.getByLabelText("書名")).toHaveValue("Deep-Work");
+    expect(screen.getByText(/已選擇：Deep-Work\.epub/)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const dialogBackdrop = screen.getByRole("dialog", { name: "上傳書籍" });
+    fireEvent.click(dialogBackdrop);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

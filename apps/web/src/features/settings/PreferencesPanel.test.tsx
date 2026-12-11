@@ -14,11 +14,11 @@ describe("PreferencesPanel", () => {
       </AppearanceProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "sepia" }));
+    fireEvent.click(screen.getByRole("button", { name: /暖紙/ }));
     expect(onUpdate).toHaveBeenCalledWith({ theme: "sepia" });
     expect(document.documentElement.getAttribute("data-theme")).toBe("sepia");
 
-    fireEvent.click(screen.getByRole("button", { name: "sage" }));
+    fireEvent.click(screen.getByRole("button", { name: /鼠尾草綠/ }));
     expect(onUpdate).toHaveBeenCalledWith({ accentColor: "sage" });
     expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
 
