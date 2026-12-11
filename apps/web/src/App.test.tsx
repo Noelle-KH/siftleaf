@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
 const TEST_USER = {
@@ -11,6 +11,9 @@ const TEST_USER = {
 };
 
 describe("App workbench", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
   it("renders LoginView when unauthenticated", () => {
     render(<App initialUser={null} skipInitialFetch />);
     expect(screen.getByRole("link", { name: /使用 Google 帳號登入/i })).toBeInTheDocument();
@@ -87,5 +90,33 @@ describe("App workbench", () => {
     );
 
     vi.unstubAllGlobals();
+  });
+
+  it("syncs tab navigation to URL paths and displays Render cold-start notice after 2 seconds", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+
+    const { unmount } = render(<App />);
+    expect(screen.getByText("載入 Siftleaf 中...")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(2100);
+    });
+    expect(screen.getByText(/雲端伺服器喚醒中/)).toBeInTheDocument();
+
+    unmount();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+
+    // Direct URL entry to /stats opens StatsDashboard immediately
+    window.history.replaceState(null, "", "/stats");
+    render(<App initialUser={TEST_USER} skipInitialFetch />);
+    expect(screen.getByText("今日閱讀")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    expect(window.location.pathname).toBe("/settings");
   });
 });

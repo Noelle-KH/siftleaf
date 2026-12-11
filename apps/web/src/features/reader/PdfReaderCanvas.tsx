@@ -7,7 +7,12 @@ import {
   type MouseEvent,
 } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
-import { normalizeCropRect, type BookChapterContent, type Rect2D } from "@siftleaf/shared";
+import {
+  getVirtualizedPageWindow,
+  normalizeCropRect,
+  type BookChapterContent,
+  type Rect2D,
+} from "@siftleaf/shared";
 import { apiUrl } from "../../lib/api";
 
 GlobalWorkerOptions.workerSrc = new URL(
@@ -426,8 +431,8 @@ export function PdfReaderCanvas({
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(initialPage);
+  const [visibleCenterPage, setVisibleCenterPage] = useState(initialPage);
   const [pageInput, setPageInput] = useState(String(initialPage));
-  const [maxScrolledPage, setMaxScrolledPage] = useState(() => Math.max(20, initialPage + 10));
   const [hasTextLayer, setHasTextLayer] = useState<boolean>(true);
   const [basePageSize, setBasePageSize] = useState<{ width: number; height: number } | null>(null);
   const [scale, setScale] = useState(1.25);
@@ -441,12 +446,42 @@ export function PdfReaderCanvas({
   const lastExternalPageRef = useRef<number | undefined>(externalPage);
   const prevReadingModeRef = useRef<"paginated" | "scrolled">(readingMode);
 
-  // Expand rendered page window smoothly as user scrolls deeper without reloading pdfDoc
+  // Sync visibleCenterPage when initialPage advances in scrolled mode (without reloading pdfDoc)
   useEffect(() => {
-    if (initialPage + 10 > maxScrolledPage) {
-      setMaxScrolledPage(initialPage + 10);
+    if (readingMode === "scrolled" && initialPage >= 1 && initialPage <= numPages) {
+      setVisibleCenterPage(initialPage);
     }
-  }, [initialPage, maxScrolledPage]);
+  }, [initialPage, numPages, readingMode]);
+
+  // Observe page anchor visibility in scrolled mode to drive true canvas virtualization
+  useEffect(() => {
+    if (loading || numPages <= 0 || readingMode !== "scrolled") return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const rootEl = containerRef.current?.closest('[data-testid="reader-scroll-container"]') ?? null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestPage: number | null = null;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
+            const num = Number((entry.target as HTMLElement).dataset.pageNumber);
+            if (Number.isFinite(num) && num >= 1) {
+              bestRatio = entry.intersectionRatio;
+              bestPage = num;
+            }
+          }
+        }
+        if (bestPage !== null) {
+          setVisibleCenterPage(bestPage);
+        }
+      },
+      { root: rootEl, rootMargin: "200px 0px", threshold: [0.05, 0.25, 0.5] },
+    );
+
+    const nodes = containerRef.current?.querySelectorAll<HTMLElement>("[data-page-number]") ?? [];
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [loading, numPages, readingMode]);
 
   // Sync initialPageRef only when switching to a different PDF fileUrl
   useEffect(() => {
@@ -463,6 +498,7 @@ export function PdfReaderCanvas({
     ) {
       lastExternalPageRef.current = externalPage;
       setCurrentPage(externalPage);
+      setVisibleCenterPage(externalPage);
       if (readingMode === "scrolled") {
         document
           .getElementById(`pdf-page-anchor-${externalPage}`)
@@ -525,6 +561,7 @@ export function PdfReaderCanvas({
 
         const safeInitialPage = Math.max(1, Math.min(initialPageRef.current, doc.numPages));
         setCurrentPage(safeInitialPage);
+        setVisibleCenterPage(safeInitialPage);
 
         // Detect whether PDF has selectable text layer & measure base page dimensions for zero-flash layout
         let pageHasText = false;
@@ -618,13 +655,14 @@ export function PdfReaderCanvas({
     );
   }
 
-  const pagesToRender =
+  const allPages =
+    readingMode === "scrolled" ? Array.from({ length: numPages }, (_, i) => i + 1) : [currentPage];
+
+  const activeCanvasPages = new Set(
     readingMode === "scrolled"
-      ? Array.from(
-          { length: Math.min(numPages, Math.max(maxScrolledPage, currentPage + 10)) },
-          (_, i) => i + 1,
-        )
-      : [currentPage];
+      ? getVirtualizedPageWindow(visibleCenterPage, numPages, 2)
+      : [currentPage],
+  );
 
   const handleJumpSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -632,10 +670,8 @@ export function PdfReaderCanvas({
     if (!Number.isFinite(parsed) || numPages <= 0) return;
     const target = Math.max(1, Math.min(numPages, parsed));
     setCurrentPage(target);
+    setVisibleCenterPage(target);
     setPageInput(String(target));
-    if (target + 10 > maxScrolledPage) {
-      setMaxScrolledPage(target + 10);
-    }
     onPageChange?.(target, numPages);
     if (readingMode === "scrolled") {
       window.setTimeout(() => {
@@ -687,7 +723,7 @@ export function PdfReaderCanvas({
               max={Math.max(1, numPages)}
               value={pageInput}
               onChange={(e) => setPageInput(e.target.value)}
-              className="w-14 px-1.5 py-0.5 text-center border"
+              className="w-12 px-1.5 py-0.5 text-center border focus:outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
               style={{
                 borderRadius: "var(--radius-sm)",
                 backgroundColor: "var(--bg-subtle)",
@@ -736,19 +772,44 @@ export function PdfReaderCanvas({
         className="flex flex-col items-center gap-6 w-full"
         style={{ visibility: restoringScroll ? "hidden" : "visible" }}
       >
-        {pagesToRender.map((pageNum) => (
-          <PdfPageCanvas
-            key={pageNum}
-            pdfDoc={pdfDoc}
-            pageNumber={pageNum}
-            scale={scale}
-            cropMode={cropMode}
-            estimatedWidth={basePageSize ? Math.round(basePageSize.width * scale) : undefined}
-            estimatedHeight={basePageSize ? Math.round(basePageSize.height * scale) : undefined}
-            onCaptureCrop={onCaptureCrop}
-            onTextSelection={onTextSelection}
-          />
-        ))}
+        {allPages.map((pageNum) => {
+          const estW = basePageSize ? Math.round(basePageSize.width * scale) : undefined;
+          const estH = basePageSize ? Math.round(basePageSize.height * scale) : undefined;
+          if (!activeCanvasPages.has(pageNum)) {
+            return (
+              <div
+                key={pageNum}
+                id={`pdf-page-anchor-${pageNum}`}
+                data-page-number={pageNum}
+                data-testid={`pdf-page-placeholder-${pageNum}`}
+                className="flex items-center justify-center border text-xs"
+                style={{
+                  borderColor: "var(--border-subtle)",
+                  backgroundColor: "var(--bg-surface)",
+                  color: "var(--text-muted)",
+                  minWidth: estW ? `${estW}px` : "320px",
+                  minHeight: estH ? `${estH}px` : "480px",
+                }}
+              >
+                第 {pageNum} 頁
+              </div>
+            );
+          }
+          return (
+            <div key={pageNum} data-page-number={pageNum} className="inline-block">
+              <PdfPageCanvas
+                pdfDoc={pdfDoc}
+                pageNumber={pageNum}
+                scale={scale}
+                cropMode={cropMode}
+                estimatedWidth={estW}
+                estimatedHeight={estH}
+                onCaptureCrop={onCaptureCrop}
+                onTextSelection={onTextSelection}
+              />
+            </div>
+          );
+        })}
       </div>
 
       {readingMode === "paginated" && numPages > 1 && (

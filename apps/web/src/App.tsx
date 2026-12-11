@@ -4,21 +4,20 @@ import {
   ReadingIdleTimer,
   slugifyFilename,
   type AiProviderType,
-  type AtomicCardDraft,
   type Book,
   type BookChapterContent,
-  type BookStatus,
   type HighlightColorKey,
   type ReadingStats,
-  type Rect2D,
   type UpdatePreferencesInput,
   type User,
   type UserPreferences,
 } from "@siftleaf/shared";
 import { SiftleafLogo } from "./design-system/SiftleafLogo";
 import { AppearanceProvider, useAppearance } from "./design-system/theme";
+import { useAiAssistant } from "./features/ai/useAiAssistant";
 import { BookSummaryEditor } from "./features/annotations/BookSummaryEditor";
-import { NoteItemCard, type NoteAnnotationItem } from "./features/annotations/NoteItemCard";
+import { NoteItemCard } from "./features/annotations/NoteItemCard";
+import { useAnnotations } from "./features/annotations/useAnnotations";
 import { LoginView } from "./features/auth/LoginView";
 import {
   ObsidianExportModal,
@@ -26,20 +25,15 @@ import {
 } from "./features/export/ObsidianExportModal";
 import { LibraryView } from "./features/library/LibraryView";
 import { UploadBookModal } from "./features/library/UploadBookModal";
+import { useBooks } from "./features/library/useBooks";
 import { parseEpubToChapters } from "./features/reader/epubParser";
 import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/PdfReaderCanvas";
 import { ReaderShell } from "./features/reader/ReaderShell";
-import {
-  ByokSettingsCard,
-  type ByokSettingsSavePayload,
-} from "./features/settings/ByokSettingsCard";
+import { ByokSettingsCard } from "./features/settings/ByokSettingsCard";
 import { PreferencesPanel } from "./features/settings/PreferencesPanel";
 import { StatsDashboard } from "./features/stats/StatsDashboard";
 import { API_BASE_URL, apiUrl } from "./lib/api";
-import { consumeSseResponse } from "./lib/sse";
-
-type ActiveTab = "library" | "reader" | "stats" | "settings";
-type AnnotationDto = NoteAnnotationItem;
+import { useAppRoute, type AppTab } from "./lib/router";
 
 const DEMO_CHAPTERS: BookChapterContent[] = [
   {
@@ -63,12 +57,6 @@ const EMPTY_STATS: ReadingStats = {
   totalBooksCount: 0,
 };
 
-const STATUS_DISPLAY: Record<BookStatus, string> = {
-  inbox: "Inbox",
-  later: "Later",
-  archive: "Archive",
-};
-
 function parsePdfPageFromLocation(location: string | null | undefined): number {
   if (!location) return 1;
   const match = location.match(/(?:page|pdf-text|pdf-page|chapter:pdf-text)[:-](\d+)/);
@@ -86,13 +74,15 @@ export interface AppProps {
 
 function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const { setTheme, setAccent, setFontFamily, setFontSize, setLineHeight } = useAppearance();
+  const { route, navigate } = useAppRoute();
+  const activeTab = route.tab;
+
   const [user, setUser] = useState<User | null>(initialUser ?? null);
   const [authChecked, setAuthChecked] = useState(skipInitialFetch || initialUser !== undefined);
-  const [activeTab, setActiveTab] = useState<ActiveTab>("library");
+  const [slowBoot, setSlowBoot] = useState(false);
 
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
-  const [books, setBooks] = useState<Book[]>([]);
-  const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
+  const [selectedBookId, setSelectedBookId] = useState<string | null>(route.bookId);
   const [epubChapters, setEpubChapters] = useState<BookChapterContent[] | null>(null);
   const [pdfChapters, setPdfChapters] = useState<BookChapterContent[]>([]);
   const [pdfTextCache, setPdfTextCache] = useState<Record<string, BookChapterContent[]>>({});
@@ -100,39 +90,74 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [pdfConvertingText, setPdfConvertingText] = useState(false);
   const [pdfJumpPage, setPdfJumpPage] = useState<number | undefined>(undefined);
   const [chapterJump, setChapterJump] = useState<{ id: string; seq: number } | null>(null);
-  const [annotations, setAnnotations] = useState<AnnotationDto[]>([]);
   const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
   const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [activeChapterObj, setActiveChapterObj] = useState<BookChapterContent | null>(null);
 
   const sessionStartRef = useRef<number>(Date.now());
   const idleTimerRef = useRef<ReadingIdleTimer | null>(null);
 
+  const { books, setBooks, uploadBook, changeBookStatus, deleteBook, updateProgress, saveSummary } =
+    useBooks(setStatusMessage);
+
+  const {
+    annotations,
+    setAnnotations,
+    loadAnnotations,
+    createHighlight,
+    updateAnnotation,
+    deleteAnnotation,
+    capturePdfCrop,
+  } = useAnnotations(setStatusMessage);
+
+  const {
+    aiProvider,
+    aiBaseUrl,
+    aiMaskedKey,
+    aiModelInput,
+    aiResponseText,
+    aiBusy,
+    aiLastContext,
+    atomicCards,
+    applyLoadedAiConfig,
+    resetBookAiState,
+    askAi,
+    summarize,
+    synthesizeAtomicCards,
+    ocrAnnotation,
+    saveAiKey,
+    testAiConnection,
+  } = useAiAssistant(setStatusMessage);
+
+  // Sync selectedBookId when URL route changes (e.g. browser Back/Forward or direct /read/:bookId)
+  useEffect(() => {
+    if (route.tab === "reader" && route.bookId && route.bookId !== selectedBookId) {
+      setSelectedBookId(route.bookId);
+      if (!skipInitialFetch) {
+        void loadAnnotations(route.bookId);
+      }
+    }
+  }, [route.tab, route.bookId, selectedBookId, skipInitialFetch, loadAnnotations]);
+
+  // Show Render cold-start friendly wake-up notice if initial auth check takes > 2s
+  useEffect(() => {
+    if (authChecked) {
+      setSlowBoot(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowBoot(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, [authChecked]);
+
   // Auto-dismiss status toast after 3.5 seconds
   useEffect(() => {
     if (!statusMessage) return;
-    const timer = window.setTimeout(() => {
-      setStatusMessage(null);
-    }, 3500);
+    const timer = window.setTimeout(() => setStatusMessage(null), 3500);
     return () => window.clearTimeout(timer);
   }, [statusMessage]);
-
-  // BYOK AI form & assistant state
-  const [aiProvider, setAiProvider] = useState<AiProviderType>("openai");
-  const [aiBaseUrl, setAiBaseUrl] = useState<string | null>(null);
-  const [aiMaskedKey, setAiMaskedKey] = useState<string | null>(null);
-  const [aiModelInput, setAiModelInput] = useState("gpt-4o-mini");
-  const [aiResponseText, setAiResponseText] = useState<string | null>(null);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiLastContext, setAiLastContext] = useState<{
-    textQuote: string;
-    chapterTitle: string;
-    location: string;
-  } | null>(null);
-  const [atomicCards, setAtomicCards] = useState<AtomicCardDraft[]>([]);
-  const [activeChapterObj, setActiveChapterObj] = useState<BookChapterContent | null>(null);
 
   const loadWorkspaceData = useCallback(async () => {
     const [prefsRes, booksRes, statsRes, aiRes] = await Promise.all([
@@ -154,7 +179,11 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     if (booksRes.ok) {
       const list = (await booksRes.json()) as Book[];
       setBooks(list);
-      if (list[0] && !selectedBookId) {
+      const urlBookId = route.bookId;
+      if (urlBookId && list.some((b) => b.id === urlBookId)) {
+        setSelectedBookId(urlBookId);
+        void loadAnnotations(urlBookId);
+      } else if (list[0] && !selectedBookId) {
         setSelectedBookId(list[0].id);
       }
     }
@@ -168,12 +197,20 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         maskedApiKey?: string;
         model?: string;
       };
-      if (cfg.provider) setAiProvider(cfg.provider);
-      if (cfg.baseUrl !== undefined) setAiBaseUrl(cfg.baseUrl);
-      if (cfg.maskedApiKey) setAiMaskedKey(cfg.maskedApiKey);
-      if (cfg.model) setAiModelInput(cfg.model);
+      applyLoadedAiConfig(cfg);
     }
-  }, [selectedBookId, setAccent, setFontFamily, setFontSize, setLineHeight, setTheme]);
+  }, [
+    applyLoadedAiConfig,
+    loadAnnotations,
+    route.bookId,
+    selectedBookId,
+    setAccent,
+    setBooks,
+    setFontFamily,
+    setFontSize,
+    setLineHeight,
+    setTheme,
+  ]);
 
   useEffect(() => {
     if (skipInitialFetch) return;
@@ -229,9 +266,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   }, []);
 
   useEffect(() => {
-    if (skipInitialFetch || activeTab !== "reader" || !selectedBookId) {
-      return;
-    }
+    if (skipInitialFetch || activeTab !== "reader" || !selectedBookId) return;
     const now = Date.now();
     sessionStartRef.current = now;
     const timer = new ReadingIdleTimer({ idleThresholdMs: 120_000, initialNowMs: now });
@@ -260,7 +295,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     };
   }, [skipInitialFetch, activeTab, selectedBookId, flushReadingSession]);
 
-  // When an uploaded EPUB is active, parse its real chapters from /api/books/:id/file
+  // Parse uploaded EPUB chapters
   useEffect(() => {
     if (skipInitialFetch || !activeBook || activeBook.format !== "epub") {
       setEpubChapters(null);
@@ -274,9 +309,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         });
         if (!res.ok || cancelled) return;
         const parsed = await parseEpubToChapters(await res.arrayBuffer());
-        if (!cancelled && parsed.length > 0) {
-          setEpubChapters(parsed);
-        }
+        if (!cancelled && parsed.length > 0) setEpubChapters(parsed);
       } catch {
         if (!cancelled) setEpubChapters(null);
       }
@@ -286,38 +319,10 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     };
   }, [activeBook, skipInitialFetch]);
 
-  const loadAnnotations = useCallback(async (bookId: string) => {
-    const res = await fetch(apiUrl(`/api/books/${bookId}/annotations`), { credentials: "include" });
-    if (res.ok) {
-      setAnnotations((await res.json()) as AnnotationDto[]);
-    }
-  }, []);
-
-  const handleUploadBook = async (payload: {
-    file: File;
-    title: string;
-    author: string;
-  }): Promise<string | void> => {
-    const formData = new FormData();
-    formData.append("file", payload.file);
-    formData.append("title", payload.title);
-    if (payload.author) formData.append("author", payload.author);
-
-    const res = await fetch(apiUrl("/api/books"), {
-      method: "POST",
-      credentials: "include",
-      body: formData,
-    });
-    if (res.ok) {
-      const created = (await res.json()) as Book;
-      setBooks((prev) => [created, ...prev]);
-      setSelectedBookId(created.id);
-      setStatusMessage(`已上傳：${created.title}`);
-      return created.id;
-    } else {
-      const err = (await res.json()) as { error?: string };
-      setStatusMessage(`上傳失敗：${err.error ?? res.status}`);
-    }
+  const handleUploadBook = async (payload: { file: File; title: string; author: string }) => {
+    const createdId = await uploadBook(payload);
+    if (createdId) setSelectedBookId(createdId);
+    return createdId;
   };
 
   const handleUpdatePreferences = async (patch: UpdatePreferencesInput) => {
@@ -334,40 +339,14 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(patch),
     });
-    if (res.ok) {
-      setPreferences((await res.json()) as UserPreferences);
-    }
-  };
-
-  const handleChangeBookStatus = async (bookId: string, status: BookStatus) => {
-    const target = books.find((b) => b.id === bookId);
-    const res = await fetch(apiUrl(`/api/books/${bookId}`), {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) {
-      const updated = (await res.json()) as Book;
-      setBooks((prev) => prev.map((b) => (b.id === bookId ? updated : b)));
-      setStatusMessage(`已將「${target?.title ?? "書籍"}」移至 ${STATUS_DISPLAY[status]}`);
-    } else {
-      setStatusMessage(`狀態更新失敗 (${res.status})`);
-    }
+    if (res.ok) setPreferences((await res.json()) as UserPreferences);
   };
 
   const handleDeleteBook = async (bookId: string) => {
-    const res = await fetch(apiUrl(`/api/books/${bookId}`), {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (res.ok) {
-      setBooks((prev) => prev.filter((b) => b.id !== bookId));
-      if (selectedBookId === bookId) {
-        setSelectedBookId(null);
-        setAnnotations([]);
-      }
-      setStatusMessage("已刪除書籍");
+    const ok = await deleteBook(bookId);
+    if (ok && selectedBookId === bookId) {
+      setSelectedBookId(null);
+      setAnnotations([]);
     }
   };
 
@@ -377,10 +356,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     setPdfChapters([]);
     setPdfJumpPage(undefined);
     setNoteColorFilter("all");
-    setAiResponseText(null);
-    setAiLastContext(null);
-    setAtomicCards([]);
-    setActiveTab("reader");
+    resetBookAiState();
+    navigate({ tab: "reader", bookId });
 
     const shouldRestoreTextView =
       target?.format === "pdf" && Boolean(target.lastLocation?.startsWith("pdf-text:"));
@@ -412,6 +389,14 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
     await loadAnnotations(bookId);
   };
+
+  const handleProgressChange = useCallback(
+    async (progressPercent: number, lastLocation: string) => {
+      if (!selectedBookId) return;
+      await updateProgress(selectedBookId, progressPercent, lastLocation);
+    },
+    [selectedBookId, updateProgress],
+  );
 
   const handleTogglePdfTextView = async () => {
     if (!activeBook || activeBook.format !== "pdf") return;
@@ -468,332 +453,22 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   );
 
   const handleOcrAnnotation = async (annotationId: string) => {
-    setStatusMessage("正在辨識截圖文字 (AI OCR)...");
-    const res = await fetch(apiUrl("/api/ai/ocr"), {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ annotationId }),
-    });
-    if (res.status === 422) {
-      setStatusMessage("尚未設定 BYOK API Key，請先至「設定」頁儲存金鑰後再使用 AI OCR。");
-      return;
-    }
-    if (res.ok) {
-      const data = (await res.json()) as { text: string };
+    const text = await ocrAnnotation(annotationId);
+    if (text !== null) {
       setAnnotations((prev) =>
-        prev.map((a) => (a.id === annotationId ? { ...a, noteMarkdown: data.text } : a)),
+        prev.map((a) => (a.id === annotationId ? { ...a, noteMarkdown: text } : a)),
       );
-      setStatusMessage("已完成圖片文字辨識並寫入筆記");
-    } else {
-      setStatusMessage(`圖片文字辨識失敗 (${res.status})`);
     }
   };
 
-  const handleProgressChange = useCallback(
-    async (progressPercent: number, lastLocation: string) => {
-      if (!selectedBookId) return;
-      const res = await fetch(apiUrl(`/api/books/${selectedBookId}/progress`), {
-        method: "PUT",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ progressPercent, lastLocation }),
-      });
-      if (res.ok) {
-        const updated = (await res.json()) as Book;
-        setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-      }
-    },
-    [selectedBookId],
-  );
-
-  const handleAskAi = async (
-    mode: "explain" | "translate" | "ask",
-    selection: string,
-    question?: string,
-    context?: { chapterTitle: string; location: string },
-  ) => {
-    setAiBusy(true);
-    setAiResponseText("AI 思考中...");
-    setAiLastContext({
-      textQuote: selection,
-      chapterTitle: context?.chapterTitle ?? activeChapterObj?.title ?? "閱讀筆記",
-      location:
-        context?.location ?? (activeChapterObj ? `chapter:${activeChapterObj.id}` : "ai:assist"),
-    });
-    try {
-      const res = await fetch(apiUrl("/api/ai/assist"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          selection,
-          question,
-          bookTitle: activeBook?.title,
-        }),
-      });
-
-      if (res.status === 422) {
-        setAiResponseText("尚未設定 BYOK API Key，請先前往「設定」頁填寫金鑰。");
-        return;
-      }
-      if (!res.ok) {
-        setAiResponseText(`AI 請求失敗 (${res.status})`);
-        return;
-      }
-
-      let receivedAny = false;
-      const full = await consumeSseResponse(res, (delta) => {
-        if (!receivedAny) {
-          receivedAny = true;
-          setAiResponseText(delta);
-        } else {
-          setAiResponseText((prev) => `${prev ?? ""}${delta}`);
-        }
-      });
-      if (!full) {
-        setAiResponseText("（無回覆內容）");
-      }
-    } finally {
-      setAiBusy(false);
-    }
-  };
-
-  const handleSummarize = async (scope: "chapter" | "book") => {
-    const currentChapters =
-      activeBook?.format === "pdf"
-        ? pdfTextViewActive && pdfTextCache[activeBook.id]
-          ? pdfTextCache[activeBook.id]!
-          : pdfChapters
-        : activeBook?.format === "epub"
-          ? (epubChapters ?? [])
-          : DEMO_CHAPTERS;
-
-    const content =
-      scope === "chapter"
-        ? (activeChapterObj?.text ?? currentChapters[0]?.text ?? "")
-        : currentChapters
-            .map((c) => `# ${c.title}\n${c.text}`)
-            .join("\n\n")
-            .trim();
-
-    if (!content.trim()) {
-      setStatusMessage("目前章節尚無可摘要文字（掃描版 PDF 請先點擊「整份轉文字」）。");
-      return;
-    }
-
-    setAiBusy(true);
-    setAiLastContext(null);
-    setAiResponseText(
-      scope === "chapter" ? "正在生成本章摘要..." : "正在執行全書摘要 (Map-Reduce)...",
-    );
-    try {
-      const res = await fetch(apiUrl("/api/ai/summarize"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          scope,
-          title:
-            scope === "chapter"
-              ? (activeChapterObj?.title ?? activeBook?.title ?? "Chapter")
-              : (activeBook?.title ?? "Book"),
-          content,
-        }),
-      });
-      if (res.status === 422) {
-        setAiResponseText("尚未設定 BYOK API Key，請先前往「設定」頁填寫金鑰。");
-        return;
-      }
-      if (!res.ok) {
-        setAiResponseText(`AI 摘要失敗 (${res.status})`);
-        return;
-      }
-      let receivedAny = false;
-      const full = await consumeSseResponse(res, (delta) => {
-        if (!receivedAny) {
-          receivedAny = true;
-          setAiResponseText(delta);
-        } else {
-          setAiResponseText((prev) => `${prev ?? ""}${delta}`);
-        }
-      });
-      if (!full) setAiResponseText("（無摘要內容）");
-    } finally {
-      setAiBusy(false);
-    }
-  };
-
-  const handleSynthesizeAtomicCards = async () => {
-    const highlights = annotations
-      .filter((a) => Boolean(a.textQuote || a.noteMarkdown))
-      .map((a) => ({
-        quote: a.textQuote ?? a.noteMarkdown ?? "",
-        note: a.noteMarkdown ?? undefined,
-        chapter: a.chapterTitle ?? undefined,
-      }));
-
-    if (highlights.length === 0) {
-      const fallbackQuote = activeChapterObj?.text?.slice(0, 280) ?? DEMO_CHAPTERS[0]!.text;
-      highlights.push({
-        quote: fallbackQuote,
-        note: undefined,
-        chapter: activeChapterObj?.title ?? DEMO_CHAPTERS[0]!.title,
-      });
-    }
-
-    setAiBusy(true);
-    setStatusMessage("正在由 AI 拆解原子卡片草稿...");
-    try {
-      const res = await fetch(apiUrl("/api/ai/synthesize"), {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          mode: "atomic_cards",
-          bookTitle: activeBook?.title ?? "Siftleaf Demo Book",
-          area: activeBook?.area ?? undefined,
-          highlights,
-        }),
-      });
-      if (res.status === 422) {
-        setStatusMessage("尚未設定 BYOK API Key，請先前往「設定」頁儲存金鑰。");
-        return;
-      }
-      if (!res.ok) {
-        setStatusMessage(`AI 原子卡片拆解失敗 (${res.status})`);
-        return;
-      }
-      const data = (await res.json()) as { cards?: AtomicCardDraft[] };
-      const cards = data.cards ?? [];
-      setAtomicCards(cards);
-      setStatusMessage(`已生成 ${cards.length} 張原子卡片，可於 Obsidian 匯出預覽查看`);
-    } finally {
-      setAiBusy(false);
-    }
-  };
-
-  const handleSaveAiResponseToNote = async () => {
-    if (!aiResponseText) return;
-    const textQuote = aiLastContext?.textQuote ?? "AI 閱讀洞察";
-    const chapterTitle = aiLastContext?.chapterTitle ?? activeChapterObj?.title ?? "AI 筆記";
-    const location =
-      aiLastContext?.location ?? (activeChapterObj ? `chapter:${activeChapterObj.id}` : "ai:note");
-
-    if (!selectedBookId) {
-      setAnnotations((prev) => [
-        ...prev,
-        {
-          id: `demo-${Date.now()}`,
-          bookId: "demo",
-          type: "highlight",
-          colorKey: "purple",
-          chapterTitle,
-          location,
-          textQuote,
-          noteMarkdown: aiResponseText,
-          imageStorageKey: null,
-        },
-      ]);
-      setStatusMessage("已將 AI 回覆存入筆記");
-      return;
-    }
-
-    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations`), {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        colorKey: "purple",
-        chapterTitle,
-        location,
-        textQuote,
-        noteMarkdown: aiResponseText,
-      }),
-    });
-    if (res.ok) {
-      const created = (await res.json()) as AnnotationDto;
-      setAnnotations((prev) => [...prev, created]);
-      setStatusMessage("已將 AI 回覆存入筆記");
-    }
-  };
-
-  const handleSwitchTab = async (tab: ActiveTab) => {
+  const handleSwitchTab = async (tab: AppTab) => {
     if (activeTab === "reader" && selectedBookId && tab !== "reader") {
       await flushReadingSession(selectedBookId);
     }
-    setActiveTab(tab);
-    if (tab === "stats") {
+    navigate({ tab, bookId: tab === "reader" ? selectedBookId : null });
+    if (tab === "stats" && !skipInitialFetch) {
       const res = await fetch(apiUrl("/api/stats"), { credentials: "include" });
-      if (res.ok) {
-        setStats((await res.json()) as ReadingStats);
-      }
-    }
-  };
-
-  const handleCreateHighlight = async (payload: {
-    colorKey: HighlightColorKey;
-    textQuote: string;
-    chapterTitle: string;
-    location: string;
-  }) => {
-    if (!selectedBookId) {
-      setAnnotations((prev) => [
-        ...prev,
-        {
-          id: `demo-${Date.now()}`,
-          bookId: "demo",
-          type: "highlight",
-          colorKey: payload.colorKey,
-          chapterTitle: payload.chapterTitle,
-          location: payload.location,
-          textQuote: payload.textQuote,
-          noteMarkdown: null,
-          imageStorageKey: null,
-        },
-      ]);
-      setStatusMessage(`已劃線（${payload.textQuote.slice(0, 24)}）`);
-      return;
-    }
-    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations`), {
-      method: "POST",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        colorKey: payload.colorKey,
-        chapterTitle: payload.chapterTitle,
-        location: payload.location,
-        textQuote: payload.textQuote,
-        noteMarkdown: null,
-      }),
-    });
-    if (res.ok) {
-      const created = (await res.json()) as AnnotationDto;
-      setAnnotations((prev) => [...prev, created]);
-      setStatusMessage("已新增劃線筆記");
-    }
-  };
-
-  const handleUpdateAnnotation = async (
-    annotationId: string,
-    patch: { colorKey: HighlightColorKey; noteMarkdown: string | null },
-  ) => {
-    if (annotationId.startsWith("demo-")) {
-      setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? { ...a, ...patch } : a)));
-      setStatusMessage("已更新筆記");
-      return;
-    }
-    const res = await fetch(apiUrl(`/api/annotations/${annotationId}`), {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const updated = (await res.json()) as AnnotationDto;
-      setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? updated : a)));
-      setStatusMessage("已更新筆記");
+      if (res.ok) setStats((await res.json()) as ReadingStats);
     }
   };
 
@@ -810,58 +485,6 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       } else {
         setPdfJumpPage(pageNum);
       }
-    }
-  };
-
-  const handleDeleteAnnotation = async (annotationId: string) => {
-    if (annotationId.startsWith("demo-")) {
-      setAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
-      setStatusMessage("已刪除劃線筆記");
-      return;
-    }
-    const res = await fetch(apiUrl(`/api/annotations/${annotationId}`), {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (res.ok) {
-      setAnnotations((prev) => prev.filter((a) => a.id !== annotationId));
-      setStatusMessage("已刪除劃線筆記");
-    }
-  };
-
-  const handleCapturePdfCrop = async (payload: { page: number; blob: Blob; cropRect: Rect2D }) => {
-    if (!selectedBookId) return;
-    const formData = new FormData();
-    formData.append("file", payload.blob, `crop-p${payload.page}.png`);
-    formData.append("page", String(payload.page));
-    formData.append("colorKey", "blue");
-    formData.append("chapterTitle", `Page ${payload.page}`);
-    formData.append("cropRect", JSON.stringify(payload.cropRect));
-
-    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations/crop`), {
-      method: "POST",
-      credentials: "include",
-      body: formData,
-    });
-    if (res.ok) {
-      const created = (await res.json()) as AnnotationDto;
-      setAnnotations((prev) => [...prev, created]);
-      setStatusMessage(`已擷取第 ${payload.page} 頁區域截圖`);
-    }
-  };
-
-  const handleSaveSummary = async (payload: { area: string; summaryMarkdown: string }) => {
-    if (!selectedBookId) return;
-    const res = await fetch(apiUrl(`/api/books/${selectedBookId}`), {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const updated = (await res.json()) as Book;
-      setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-      setStatusMessage("已儲存整書總結");
     }
   };
 
@@ -891,50 +514,10 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
   };
 
-  const handleSaveAiKey = async (payload: ByokSettingsSavePayload) => {
-    const res = await fetch(apiUrl("/api/ai/config"), {
-      method: "PUT",
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        provider?: AiProviderType;
-        baseUrl?: string | null;
-        model?: string;
-        maskedApiKey: string;
-      };
-      if (data.provider) setAiProvider(data.provider);
-      setAiBaseUrl(data.baseUrl ?? null);
-      if (data.model) setAiModelInput(data.model);
-      setAiMaskedKey(data.maskedApiKey);
-      setStatusMessage(`BYOK Key 已加密儲存（${data.maskedApiKey}）`);
-    } else {
-      setStatusMessage(`BYOK 設定儲存失敗 (${res.status})`);
-    }
-  };
-
-  const handleTestAiConnection = async (): Promise<{ ok: boolean; message: string }> => {
-    const res = await fetch(apiUrl("/api/ai/config/test"), {
-      method: "POST",
-      credentials: "include",
-    });
-    if (res.status === 422) {
-      return { ok: false, message: "尚未設定 BYOK API Key，請先儲存金鑰。" };
-    }
-    if (!res.ok) {
-      return { ok: false, message: `連線測試失敗 (${res.status})` };
-    }
-    const data = (await res.json()) as { ok?: boolean };
-    return data.ok
-      ? { ok: true, message: "連線測試成功，AI 供應商可正常回應。" }
-      : { ok: false, message: "連線測試未通過，請確認模型名稱與金鑰權限。" };
-  };
-
   const handleLogout = async () => {
     await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" });
     setUser(null);
+    navigate({ tab: "library", bookId: null }, { replace: true });
   };
 
   const filteredAnnotations = useMemo(() => {
@@ -942,13 +525,27 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     return annotations.filter((a) => a.colorKey === noteColorFilter);
   }, [annotations, noteColorFilter]);
 
+  const currentChapters =
+    activeBook?.format === "pdf"
+      ? pdfTextViewActive && pdfTextCache[activeBook.id]
+        ? pdfTextCache[activeBook.id]!
+        : pdfChapters
+      : activeBook?.format === "epub"
+        ? (epubChapters ?? [])
+        : DEMO_CHAPTERS;
+
   if (!authChecked) {
     return (
       <main
-        className="min-h-screen flex items-center justify-center text-sm"
+        className="min-h-screen flex flex-col items-center justify-center gap-2 text-sm px-4 text-center"
         style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-secondary)" }}
       >
-        載入 Siftleaf 中...
+        <p>載入 Siftleaf 中...</p>
+        {slowBoot && (
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            雲端伺服器喚醒中，約需 15–30 秒，請稍候...
+          </p>
+        )}
       </main>
     );
   }
@@ -1008,7 +605,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           <span style={{ color: "var(--text-secondary)" }}>{user.name}</span>
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             className="px-2.5 py-1 border cursor-pointer"
             style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
           >
@@ -1063,9 +660,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
           <LibraryView
             books={books}
-            onOpenBook={handleOpenBook}
-            onChangeStatus={handleChangeBookStatus}
-            onDeleteBook={handleDeleteBook}
+            onOpenBook={(bookId) => void handleOpenBook(bookId)}
+            onChangeStatus={(bookId, status) => void changeBookStatus(bookId, status)}
+            onDeleteBook={(bookId) => void handleDeleteBook(bookId)}
             onUploadClick={() => setShowUploadModal(true)}
           />
         </main>
@@ -1085,15 +682,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             lineHeight: preferences.lineHeight,
           }}
           onUpdateAppearance={(patch) => void handleUpdatePreferences(patch)}
-          chapters={
-            activeBook?.format === "pdf"
-              ? pdfTextViewActive && pdfTextCache[activeBook.id]
-                ? pdfTextCache[activeBook.id]!
-                : pdfChapters
-              : activeBook?.format === "epub"
-                ? (epubChapters ?? [])
-                : DEMO_CHAPTERS
-          }
+          chapters={currentChapters}
           palette={preferences.highlightPalette}
           highlights={annotations
             .filter((a) => Boolean(a.textQuote))
@@ -1125,8 +714,17 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           }}
           onActiveChapterChange={setActiveChapterObj}
           jumpToChapter={chapterJump}
-          onCreateHighlight={handleCreateHighlight}
-          onAskAi={handleAskAi}
+          onCreateHighlight={(payload) => void createHighlight(selectedBookId, payload)}
+          onAskAi={(mode, selection, question, context) =>
+            void askAi({
+              mode,
+              selection,
+              question,
+              bookTitle: activeBook?.title,
+              context,
+              fallbackChapter: activeChapterObj,
+            })
+          }
           renderCustomCanvas={
             activeBook?.format === "pdf" && !pdfTextViewActive
               ? ({ readingMode, cropMode, onExitCropMode, onTextSelection }) => {
@@ -1146,7 +744,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                         )
                       }
                       onCaptureCrop={async (payload) => {
-                        await handleCapturePdfCrop(payload);
+                        await capturePdfCrop(selectedBookId, payload);
                         onExitCropMode();
                       }}
                       onTextSelection={onTextSelection}
@@ -1157,7 +755,6 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           }
           rightPanel={
             <div className="space-y-4">
-              {/* Semantic color filter chips (clarified: filter notes, not create) */}
               <div className="space-y-2" data-testid="notes-color-filter">
                 <p className="text-xs font-semibold">依螢光筆篩選筆記</p>
                 <div className="flex flex-wrap gap-1.5">
@@ -1223,8 +820,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                       key={ann.id}
                       annotation={ann}
                       palette={preferences.highlightPalette}
-                      onUpdate={(id, patch) => void handleUpdateAnnotation(id, patch)}
-                      onDelete={(id) => void handleDeleteAnnotation(id)}
+                      onUpdate={(id, patch) => void updateAnnotation(id, patch)}
+                      onDelete={(id) => void deleteAnnotation(id)}
                       onJumpToLocation={handleJumpToAnnotation}
                       onOcrAnnotation={(id) => void handleOcrAnnotation(id)}
                     />
@@ -1245,7 +842,13 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                   <button
                     type="button"
                     disabled={aiBusy}
-                    onClick={() => void handleSummarize("chapter")}
+                    onClick={() =>
+                      void summarize({
+                        scope: "chapter",
+                        title: activeChapterObj?.title ?? activeBook?.title ?? "Chapter",
+                        content: activeChapterObj?.text ?? currentChapters[0]?.text ?? "",
+                      })
+                    }
                     className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
                     style={{
                       borderRadius: "var(--radius-sm)",
@@ -1259,7 +862,16 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                   <button
                     type="button"
                     disabled={aiBusy}
-                    onClick={() => void handleSummarize("book")}
+                    onClick={() =>
+                      void summarize({
+                        scope: "book",
+                        title: activeBook?.title ?? "Book",
+                        content: currentChapters
+                          .map((c) => `# ${c.title}\n${c.text}`)
+                          .join("\n\n")
+                          .trim(),
+                      })
+                    }
                     className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
                     style={{
                       borderRadius: "var(--radius-sm)",
@@ -1273,7 +885,15 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                   <button
                     type="button"
                     disabled={aiBusy}
-                    onClick={() => void handleSynthesizeAtomicCards()}
+                    onClick={() =>
+                      void synthesizeAtomicCards({
+                        bookTitle: activeBook?.title ?? "Siftleaf Demo Book",
+                        area: activeBook?.area ?? null,
+                        annotations,
+                        fallbackChapter: activeChapterObj,
+                        fallbackDemoChapter: DEMO_CHAPTERS[0]!,
+                      })
+                    }
                     className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
                     style={{
                       borderRadius: "var(--radius-sm)",
@@ -1301,7 +921,18 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         <button
                           type="button"
-                          onClick={() => void handleSaveAiResponseToNote()}
+                          onClick={() =>
+                            void createHighlight(selectedBookId, {
+                              colorKey: "purple",
+                              textQuote: aiLastContext?.textQuote ?? "AI 閱讀洞察",
+                              chapterTitle:
+                                aiLastContext?.chapterTitle ?? activeChapterObj?.title ?? "AI 筆記",
+                              location:
+                                aiLastContext?.location ??
+                                (activeChapterObj ? `chapter:${activeChapterObj.id}` : "ai:note"),
+                              noteMarkdown: aiResponseText,
+                            })
+                          }
                           className="px-2 py-0.5 text-xs border cursor-pointer"
                           style={{
                             borderRadius: "var(--radius-sm)",
@@ -1316,7 +947,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                           <button
                             type="button"
                             onClick={() =>
-                              void handleSaveSummary({
+                              void saveSummary(selectedBookId, {
                                 area: activeBook?.area ?? "Finance & Trading",
                                 summaryMarkdown: aiResponseText,
                               })
@@ -1341,7 +972,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
               <BookSummaryEditor
                 initialArea={activeBook?.area ?? "Finance & Trading"}
                 initialSummary={activeBook?.summaryMarkdown ?? ""}
-                onSave={handleSaveSummary}
+                onSave={(payload) => {
+                  if (selectedBookId) void saveSummary(selectedBookId, payload);
+                }}
               />
 
               <button
@@ -1400,8 +1033,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             initialModel={aiModelInput}
             initialBaseUrl={aiBaseUrl}
             maskedApiKey={aiMaskedKey}
-            onSave={handleSaveAiKey}
-            onTestConnection={handleTestAiConnection}
+            onSave={saveAiKey}
+            onTestConnection={testAiConnection}
           />
         </main>
       )}
