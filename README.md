@@ -51,7 +51,7 @@ pnpm lint            # ESLint 靜態檢查
 pnpm test            # 單元與整合測試（91 tests）
 pnpm test:coverage   # 覆蓋率門檻檢查（Shared ≥95%、API ≥85%、Web ≥80%）
 pnpm build           # 全專案正式建置
-pnpm test:e2e        # Playwright E2E（Desktop & Mobile，需先啟動 pnpm dev）
+pnpm test:e2e        # Playwright E2E（自動啟動本地前後端，涵蓋 Desktop & Mobile）
 ```
 
 ## 相關文件

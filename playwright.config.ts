@@ -20,4 +20,18 @@ export default defineConfig({
       use: { viewport: { width: 390, height: 844 } },
     },
   ],
+  webServer: [
+    {
+      command: "pnpm --filter @siftleaf/api dev",
+      url: "http://127.0.0.1:3001/api/health",
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    {
+      command: "pnpm --filter @siftleaf/web dev",
+      url: "http://localhost:5173",
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
 });

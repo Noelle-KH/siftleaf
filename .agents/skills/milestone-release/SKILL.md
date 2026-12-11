@@ -29,7 +29,12 @@ Verify coverage against `docs/04-TEST-PLAN.md`:
 - `apps/api` overall: Lines ≥ 85%, Branches ≥ 80%
 - `apps/web`: Lines ≥ 80%, Branches ≥ 75%
 
-For M5 / `v1.0.0`, also run Playwright E2E tests (Desktop `1440×900` + Mobile `390×844`) and confirm all pass.
+For every UI/feature Milestone, also run Playwright E2E tests (`pnpm test:e2e`, which automatically boots API + Web via `webServer` and tests Desktop `1440×900` + Mobile `390×844`) and confirm all pass.
+
+### 1.5 Local User Verification (Still on Feature Branch)
+
+- When a Milestone includes user-facing UI/UX changes, offer local dev server verification on the feature branch _before_ merging into `main`.
+- Fix any findings with TDD regression tests on the same feature branch, then shut down local servers before proceeding.
 
 ### 2. Audit Security, Hygiene & Milestone Scope
 
@@ -38,8 +43,9 @@ For M5 / `v1.0.0`, also run Playwright E2E tests (Desktop `1440×900` + Mobile `
   - No hardcoded API keys, `.env` files, `*.db`/`*.sqlite*`, or personal EPUB/PDF files are tracked.
   - No leftover debug `console.log` statements or `.skip` tests remain.
 
-### 3. Update `CHANGELOG.md` and Version
+### 3. Sync Living Docs, `CHANGELOG.md` and Version
 
+- Sync `docs/01-PRD.md` (check off completed AC items), `docs/04-TEST-PLAN.md` (mark Milestone `✅ 已完成`), and `README.md` (feature highlights & test count) on the feature branch before merging.
 - Determine the target SemVer version per `docs/05-GIT-WORKFLOW.md` (`v0.1.0`..`v0.5.0` for Milestones, `v1.0.0` for MVP, `v1.x.y` for Phase 2 / hotfixes).
 - Update root `CHANGELOG.md` following Keep a Changelog sections (`Added`, `Changed`, `Fixed`, `Security`).
 - Update `version` in root `package.json` (and workspace manifests if versioned in sync).
