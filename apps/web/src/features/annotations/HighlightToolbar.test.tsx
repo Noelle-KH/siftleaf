@@ -28,6 +28,19 @@ describe("HighlightToolbar & BookSummaryEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /AI 解釋/i }));
     expect(onAskAi).toHaveBeenCalledWith("explain", "Position sizing drives long-term survival.");
+
+    fireEvent.click(screen.getByRole("button", { name: /翻譯/i }));
+    expect(onAskAi).toHaveBeenCalledWith("translate", "Position sizing drives long-term survival.");
+
+    fireEvent.click(screen.getByRole("button", { name: /提問/i }));
+    const askInput = screen.getByLabelText("輸入自訂 AI 提問");
+    fireEvent.change(askInput, { target: { value: "如何套用在台股？" } });
+    fireEvent.submit(askInput.closest("form")!);
+    expect(onAskAi).toHaveBeenCalledWith(
+      "ask",
+      "Position sizing drives long-term survival.",
+      "如何套用在台股？",
+    );
   });
 
   it("edits book area and Markdown summary and persists on save", () => {

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_USER_PREFERENCES,
   ReadingIdleTimer,
   slugifyFilename,
+  type AiProviderType,
+  type AtomicCardDraft,
   type Book,
   type BookChapterContent,
   type BookStatus,
@@ -27,9 +29,14 @@ import { UploadBookModal } from "./features/library/UploadBookModal";
 import { parseEpubToChapters } from "./features/reader/epubParser";
 import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/PdfReaderCanvas";
 import { ReaderShell } from "./features/reader/ReaderShell";
+import {
+  ByokSettingsCard,
+  type ByokSettingsSavePayload,
+} from "./features/settings/ByokSettingsCard";
 import { PreferencesPanel } from "./features/settings/PreferencesPanel";
 import { StatsDashboard } from "./features/stats/StatsDashboard";
 import { API_BASE_URL, apiUrl } from "./lib/api";
+import { consumeSseResponse } from "./lib/sse";
 
 type ActiveTab = "library" | "reader" | "stats" | "settings";
 type AnnotationDto = NoteAnnotationItem;
@@ -113,10 +120,19 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   }, [statusMessage]);
 
   // BYOK AI form & assistant state
+  const [aiProvider, setAiProvider] = useState<AiProviderType>("openai");
+  const [aiBaseUrl, setAiBaseUrl] = useState<string | null>(null);
   const [aiMaskedKey, setAiMaskedKey] = useState<string | null>(null);
-  const [aiKeyInput, setAiKeyInput] = useState("");
   const [aiModelInput, setAiModelInput] = useState("gpt-4o-mini");
   const [aiResponseText, setAiResponseText] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiLastContext, setAiLastContext] = useState<{
+    textQuote: string;
+    chapterTitle: string;
+    location: string;
+  } | null>(null);
+  const [atomicCards, setAtomicCards] = useState<AtomicCardDraft[]>([]);
+  const [activeChapterObj, setActiveChapterObj] = useState<BookChapterContent | null>(null);
 
   const loadWorkspaceData = useCallback(async () => {
     const [prefsRes, booksRes, statsRes, aiRes] = await Promise.all([
@@ -146,7 +162,14 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       setStats((await statsRes.json()) as ReadingStats);
     }
     if (aiRes.ok) {
-      const cfg = (await aiRes.json()) as { maskedApiKey?: string; model?: string };
+      const cfg = (await aiRes.json()) as {
+        provider?: AiProviderType;
+        baseUrl?: string | null;
+        maskedApiKey?: string;
+        model?: string;
+      };
+      if (cfg.provider) setAiProvider(cfg.provider);
+      if (cfg.baseUrl !== undefined) setAiBaseUrl(cfg.baseUrl);
       if (cfg.maskedApiKey) setAiMaskedKey(cfg.maskedApiKey);
       if (cfg.model) setAiModelInput(cfg.model);
     }
@@ -355,6 +378,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     setPdfJumpPage(undefined);
     setNoteColorFilter("all");
     setAiResponseText(null);
+    setAiLastContext(null);
+    setAtomicCards([]);
     setActiveTab("reader");
 
     const shouldRestoreTextView =
@@ -482,42 +507,216 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     [selectedBookId],
   );
 
-  const handleAskAi = async (mode: "explain" | "translate" | "ask", selection: string) => {
+  const handleAskAi = async (
+    mode: "explain" | "translate" | "ask",
+    selection: string,
+    question?: string,
+    context?: { chapterTitle: string; location: string },
+  ) => {
+    setAiBusy(true);
     setAiResponseText("AI 思考中...");
-    const res = await fetch(apiUrl("/api/ai/assist"), {
+    setAiLastContext({
+      textQuote: selection,
+      chapterTitle: context?.chapterTitle ?? activeChapterObj?.title ?? "閱讀筆記",
+      location:
+        context?.location ?? (activeChapterObj ? `chapter:${activeChapterObj.id}` : "ai:assist"),
+    });
+    try {
+      const res = await fetch(apiUrl("/api/ai/assist"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          selection,
+          question,
+          bookTitle: activeBook?.title,
+        }),
+      });
+
+      if (res.status === 422) {
+        setAiResponseText("尚未設定 BYOK API Key，請先前往「設定」頁填寫金鑰。");
+        return;
+      }
+      if (!res.ok) {
+        setAiResponseText(`AI 請求失敗 (${res.status})`);
+        return;
+      }
+
+      let receivedAny = false;
+      const full = await consumeSseResponse(res, (delta) => {
+        if (!receivedAny) {
+          receivedAny = true;
+          setAiResponseText(delta);
+        } else {
+          setAiResponseText((prev) => `${prev ?? ""}${delta}`);
+        }
+      });
+      if (!full) {
+        setAiResponseText("（無回覆內容）");
+      }
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleSummarize = async (scope: "chapter" | "book") => {
+    const currentChapters =
+      activeBook?.format === "pdf"
+        ? pdfTextViewActive && pdfTextCache[activeBook.id]
+          ? pdfTextCache[activeBook.id]!
+          : pdfChapters
+        : activeBook?.format === "epub"
+          ? (epubChapters ?? [])
+          : DEMO_CHAPTERS;
+
+    const content =
+      scope === "chapter"
+        ? (activeChapterObj?.text ?? currentChapters[0]?.text ?? "")
+        : currentChapters
+            .map((c) => `# ${c.title}\n${c.text}`)
+            .join("\n\n")
+            .trim();
+
+    if (!content.trim()) {
+      setStatusMessage("目前章節尚無可摘要文字（掃描版 PDF 請先點擊「整份轉文字」）。");
+      return;
+    }
+
+    setAiBusy(true);
+    setAiLastContext(null);
+    setAiResponseText(
+      scope === "chapter" ? "正在生成本章摘要..." : "正在執行全書摘要 (Map-Reduce)...",
+    );
+    try {
+      const res = await fetch(apiUrl("/api/ai/summarize"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          scope,
+          title:
+            scope === "chapter"
+              ? (activeChapterObj?.title ?? activeBook?.title ?? "Chapter")
+              : (activeBook?.title ?? "Book"),
+          content,
+        }),
+      });
+      if (res.status === 422) {
+        setAiResponseText("尚未設定 BYOK API Key，請先前往「設定」頁填寫金鑰。");
+        return;
+      }
+      if (!res.ok) {
+        setAiResponseText(`AI 摘要失敗 (${res.status})`);
+        return;
+      }
+      let receivedAny = false;
+      const full = await consumeSseResponse(res, (delta) => {
+        if (!receivedAny) {
+          receivedAny = true;
+          setAiResponseText(delta);
+        } else {
+          setAiResponseText((prev) => `${prev ?? ""}${delta}`);
+        }
+      });
+      if (!full) setAiResponseText("（無摘要內容）");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleSynthesizeAtomicCards = async () => {
+    const highlights = annotations
+      .filter((a) => Boolean(a.textQuote || a.noteMarkdown))
+      .map((a) => ({
+        quote: a.textQuote ?? a.noteMarkdown ?? "",
+        note: a.noteMarkdown ?? undefined,
+        chapter: a.chapterTitle ?? undefined,
+      }));
+
+    if (highlights.length === 0) {
+      const fallbackQuote = activeChapterObj?.text?.slice(0, 280) ?? DEMO_CHAPTERS[0]!.text;
+      highlights.push({
+        quote: fallbackQuote,
+        note: undefined,
+        chapter: activeChapterObj?.title ?? DEMO_CHAPTERS[0]!.title,
+      });
+    }
+
+    setAiBusy(true);
+    setStatusMessage("正在由 AI 拆解原子卡片草稿...");
+    try {
+      const res = await fetch(apiUrl("/api/ai/synthesize"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mode: "atomic_cards",
+          bookTitle: activeBook?.title ?? "Siftleaf Demo Book",
+          area: activeBook?.area ?? undefined,
+          highlights,
+        }),
+      });
+      if (res.status === 422) {
+        setStatusMessage("尚未設定 BYOK API Key，請先前往「設定」頁儲存金鑰。");
+        return;
+      }
+      if (!res.ok) {
+        setStatusMessage(`AI 原子卡片拆解失敗 (${res.status})`);
+        return;
+      }
+      const data = (await res.json()) as { cards?: AtomicCardDraft[] };
+      const cards = data.cards ?? [];
+      setAtomicCards(cards);
+      setStatusMessage(`已生成 ${cards.length} 張原子卡片，可於 Obsidian 匯出預覽查看`);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleSaveAiResponseToNote = async () => {
+    if (!aiResponseText) return;
+    const textQuote = aiLastContext?.textQuote ?? "AI 閱讀洞察";
+    const chapterTitle = aiLastContext?.chapterTitle ?? activeChapterObj?.title ?? "AI 筆記";
+    const location =
+      aiLastContext?.location ?? (activeChapterObj ? `chapter:${activeChapterObj.id}` : "ai:note");
+
+    if (!selectedBookId) {
+      setAnnotations((prev) => [
+        ...prev,
+        {
+          id: `demo-${Date.now()}`,
+          bookId: "demo",
+          type: "highlight",
+          colorKey: "purple",
+          chapterTitle,
+          location,
+          textQuote,
+          noteMarkdown: aiResponseText,
+          imageStorageKey: null,
+        },
+      ]);
+      setStatusMessage("已將 AI 回覆存入筆記");
+      return;
+    }
+
+    const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations`), {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        mode,
-        selection,
-        bookTitle: activeBook?.title,
+        colorKey: "purple",
+        chapterTitle,
+        location,
+        textQuote,
+        noteMarkdown: aiResponseText,
       }),
     });
-
-    if (res.status === 422) {
-      setAiResponseText("尚未設定 BYOK API Key，請先前往「設定」頁填寫金鑰。");
-      return;
+    if (res.ok) {
+      const created = (await res.json()) as AnnotationDto;
+      setAnnotations((prev) => [...prev, created]);
+      setStatusMessage("已將 AI 回覆存入筆記");
     }
-    if (!res.ok) {
-      setAiResponseText(`AI 請求失敗 (${res.status})`);
-      return;
-    }
-
-    const raw = await res.text();
-    const parts: string[] = [];
-    for (const line of raw.split(/\r?\n/)) {
-      if (!line.startsWith("data: ")) continue;
-      const payload = line.slice(6).trim();
-      if (payload === "[DONE]") break;
-      try {
-        const parsed = JSON.parse(payload) as { delta?: string };
-        if (parsed.delta) parts.push(parsed.delta);
-      } catch {
-        // Ignore malformed SSE lines
-      }
-    }
-    setAiResponseText(parts.join("") || "（無回覆內容）");
   };
 
   const handleSwitchTab = async (tab: ActiveTab) => {
@@ -692,25 +891,45 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
   };
 
-  const handleSaveAiKey = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!aiKeyInput.trim()) return;
+  const handleSaveAiKey = async (payload: ByokSettingsSavePayload) => {
     const res = await fetch(apiUrl("/api/ai/config"), {
       method: "PUT",
       credentials: "include",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        provider: "openai",
-        model: aiModelInput,
-        apiKey: aiKeyInput.trim(),
-      }),
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
-      const data = (await res.json()) as { maskedApiKey: string };
+      const data = (await res.json()) as {
+        provider?: AiProviderType;
+        baseUrl?: string | null;
+        model?: string;
+        maskedApiKey: string;
+      };
+      if (data.provider) setAiProvider(data.provider);
+      setAiBaseUrl(data.baseUrl ?? null);
+      if (data.model) setAiModelInput(data.model);
       setAiMaskedKey(data.maskedApiKey);
-      setAiKeyInput("");
       setStatusMessage(`BYOK Key 已加密儲存（${data.maskedApiKey}）`);
+    } else {
+      setStatusMessage(`BYOK 設定儲存失敗 (${res.status})`);
     }
+  };
+
+  const handleTestAiConnection = async (): Promise<{ ok: boolean; message: string }> => {
+    const res = await fetch(apiUrl("/api/ai/config/test"), {
+      method: "POST",
+      credentials: "include",
+    });
+    if (res.status === 422) {
+      return { ok: false, message: "尚未設定 BYOK API Key，請先儲存金鑰。" };
+    }
+    if (!res.ok) {
+      return { ok: false, message: `連線測試失敗 (${res.status})` };
+    }
+    const data = (await res.json()) as { ok?: boolean };
+    return data.ok
+      ? { ok: true, message: "連線測試成功，AI 供應商可正常回應。" }
+      : { ok: false, message: "連線測試未通過，請確認模型名稱與金鑰權限。" };
   };
 
   const handleLogout = async () => {
@@ -904,6 +1123,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
               void handleProgressChange(Math.round((pageNum / total) * 100), `page:${pageNum}`);
             }
           }}
+          onActiveChapterChange={setActiveChapterObj}
           jumpToChapter={chapterJump}
           onCreateHighlight={handleCreateHighlight}
           onAskAi={handleAskAi}
@@ -1012,22 +1232,111 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                 )}
               </div>
 
-              {aiResponseText && (
-                <div
-                  data-testid="ai-assistant-response"
-                  className="p-3 border text-xs space-y-1"
-                  style={{
-                    backgroundColor: "var(--accent-subtle)",
-                    borderColor: "var(--accent-primary)",
-                    borderRadius: "var(--radius-sm)",
-                  }}
-                >
-                  <p className="font-semibold" style={{ color: "var(--accent-primary)" }}>
-                    AI 閱讀助手
-                  </p>
-                  <p>{aiResponseText}</p>
+              <div
+                className="p-3 border space-y-2"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-subtle)",
+                  borderRadius: "var(--radius-sm)",
+                }}
+              >
+                <p className="text-xs font-semibold">AI 閱讀助手</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={() => void handleSummarize("chapter")}
+                    className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor: "var(--border-subtle)",
+                      backgroundColor: "var(--bg-surface)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    本章摘要
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={() => void handleSummarize("book")}
+                    className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor: "var(--border-subtle)",
+                      backgroundColor: "var(--bg-surface)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    全書摘要
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={() => void handleSynthesizeAtomicCards()}
+                    className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor: "var(--accent-primary)",
+                      backgroundColor: "var(--accent-subtle)",
+                      color: "var(--accent-primary)",
+                    }}
+                  >
+                    AI 拆解原子卡片
+                  </button>
                 </div>
-              )}
+
+                {aiResponseText && (
+                  <div
+                    data-testid="ai-assistant-response"
+                    className="p-2.5 border text-xs space-y-2"
+                    style={{
+                      backgroundColor: "var(--accent-subtle)",
+                      borderColor: "var(--accent-primary)",
+                      borderRadius: "var(--radius-sm)",
+                    }}
+                  >
+                    <p className="whitespace-pre-wrap">{aiResponseText}</p>
+                    {!aiBusy && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveAiResponseToNote()}
+                          className="px-2 py-0.5 text-xs border cursor-pointer"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            borderColor: "var(--accent-primary)",
+                            backgroundColor: "var(--bg-elevated)",
+                            color: "var(--accent-primary)",
+                          }}
+                        >
+                          存入筆記
+                        </button>
+                        {selectedBookId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSaveSummary({
+                                area: activeBook?.area ?? "Finance & Trading",
+                                summaryMarkdown: aiResponseText,
+                              })
+                            }
+                            className="px-2 py-0.5 text-xs border cursor-pointer"
+                            style={{
+                              borderRadius: "var(--radius-sm)",
+                              borderColor: "var(--border-subtle)",
+                              backgroundColor: "var(--bg-elevated)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            填入整書總結
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <BookSummaryEditor
                 initialArea={activeBook?.area ?? "Finance & Trading"}
@@ -1070,15 +1379,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             noteMarkdown: a.noteMarkdown,
             imageRelativePath: null,
           }))}
-          atomicCards={[
-            {
-              title: "Focus First Reading",
-              tags: ["reading", "focus"],
-              coreInsight: "Collapsing sidebars by default eliminates reading friction.",
-              relatedLinks: ["[[Productivity]]"],
-              source: activeBook?.title ?? "Siftleaf Demo Book",
-            },
-          ]}
+          atomicCards={atomicCards}
           onExport={handleExport}
           onClose={() => setShowExportModal(false)}
         />
@@ -1094,60 +1395,14 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         <main className="max-w-2xl w-full mx-auto p-6 space-y-6">
           <PreferencesPanel preferences={preferences} onUpdate={handleUpdatePreferences} />
 
-          <form
-            onSubmit={handleSaveAiKey}
-            className="p-6 border space-y-3"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-subtle)",
-              borderRadius: "var(--radius-md)",
-            }}
-          >
-            <h2 className="text-base font-semibold">BYOK AI 設定（AES-256-GCM 加密）</h2>
-            {aiMaskedKey && (
-              <p className="text-xs" style={{ color: "var(--status-success)" }}>
-                目前已設定金鑰：{aiMaskedKey}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                aria-label="AI Model"
-                value={aiModelInput}
-                onChange={(e) => setAiModelInput(e.target.value)}
-                className="px-2.5 py-1.5 text-xs border"
-                style={{
-                  backgroundColor: "var(--bg-subtle)",
-                  borderColor: "var(--border-subtle)",
-                  borderRadius: "var(--radius-sm)",
-                }}
-              />
-              <input
-                type="password"
-                aria-label="BYOK API Key"
-                placeholder="sk-..."
-                value={aiKeyInput}
-                onChange={(e) => setAiKeyInput(e.target.value)}
-                className="flex-1 px-2.5 py-1.5 text-xs border"
-                style={{
-                  backgroundColor: "var(--bg-subtle)",
-                  borderColor: "var(--border-subtle)",
-                  borderRadius: "var(--radius-sm)",
-                }}
-              />
-              <button
-                type="submit"
-                className="px-3 py-1.5 text-xs font-medium cursor-pointer"
-                style={{
-                  backgroundColor: "var(--accent-primary)",
-                  color: "var(--accent-contrast)",
-                  borderRadius: "var(--radius-sm)",
-                }}
-              >
-                儲存金鑰
-              </button>
-            </div>
-          </form>
+          <ByokSettingsCard
+            initialProvider={aiProvider}
+            initialModel={aiModelInput}
+            initialBaseUrl={aiBaseUrl}
+            maskedApiKey={aiMaskedKey}
+            onSave={handleSaveAiKey}
+            onTestConnection={handleTestAiConnection}
+          />
         </main>
       )}
     </div>

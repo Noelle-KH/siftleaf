@@ -50,6 +50,7 @@ export interface ReaderShellProps {
   onTogglePdfTextView?: () => void;
   onProgressChange?: (progressPercent: number, lastLocation: string) => void;
   onSelectChapter?: (chapterId: string) => void;
+  onActiveChapterChange?: (chapter: BookChapterContent | null) => void;
   jumpToChapter?: { id: string; seq: number } | null;
   onCreateHighlight?: (payload: {
     colorKey: HighlightColorKey;
@@ -57,7 +58,12 @@ export interface ReaderShellProps {
     chapterTitle: string;
     location: string;
   }) => void;
-  onAskAi?: (mode: "explain" | "translate" | "ask", text: string) => void;
+  onAskAi?: (
+    mode: "explain" | "translate" | "ask",
+    text: string,
+    question?: string,
+    context?: { chapterTitle: string; location: string },
+  ) => void;
   renderCustomCanvas?: (ctx: {
     readingMode: ReadingMode;
     cropMode: boolean;
@@ -135,6 +141,7 @@ export function ReaderShell({
   onTogglePdfTextView,
   onProgressChange,
   onSelectChapter,
+  onActiveChapterChange,
   jumpToChapter = null,
   onCreateHighlight,
   onAskAi,
@@ -207,6 +214,10 @@ export function ReaderShell({
 
   const focusMode = !leftOpen && !rightOpen;
   const activeChapter = chapters[activeChapterIdx] ?? chapters[0] ?? null;
+
+  useEffect(() => {
+    onActiveChapterChange?.(activeChapter);
+  }, [activeChapter, onActiveChapterChange]);
 
   const updateChapterIndex = useCallback(
     (nextIdx: number) => {
@@ -413,8 +424,19 @@ export function ReaderShell({
     setFloatingSelection(null);
   };
 
-  const handleFloatingAskAi = (mode: "explain" | "translate" | "ask", text: string) => {
-    onAskAi?.(mode, text);
+  const handleFloatingAskAi = (
+    mode: "explain" | "translate" | "ask",
+    text: string,
+    question?: string,
+  ) => {
+    onAskAi?.(
+      mode,
+      text,
+      question,
+      floatingSelection
+        ? { chapterTitle: floatingSelection.chapterTitle, location: floatingSelection.location }
+        : undefined,
+    );
     setRightOpen(true);
     setFloatingSelection(null);
   };

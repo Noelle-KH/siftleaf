@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z, ZodError } from "zod";
 import {
@@ -33,17 +34,28 @@ export interface AiRouteOptions {
 }
 
 async function sendSseStream(reply: FastifyReply, stream: AsyncIterable<string>): Promise<void> {
-  const chunks: string[] = [];
-  for await (const delta of stream) {
-    chunks.push(`data: ${JSON.stringify({ delta })}\n\n`);
+  // Peek first chunk before sending headers so AiError (e.g. 422 AI_NOT_CONFIGURED) propagates to route catch
+  const iterator = stream[Symbol.asyncIterator]();
+  const first = await iterator.next();
+
+  async function* generateSseFrames(): AsyncGenerator<string> {
+    if (!first.done) {
+      yield `data: ${JSON.stringify({ delta: first.value })}\n\n`;
+      while (true) {
+        const next = await iterator.next();
+        if (next.done) break;
+        yield `data: ${JSON.stringify({ delta: next.value })}\n\n`;
+      }
+    }
+    yield "data: [DONE]\n\n";
   }
-  chunks.push("data: [DONE]\n\n");
 
   reply
     .code(200)
     .header("Content-Type", "text/event-stream; charset=utf-8")
     .header("Cache-Control", "no-cache")
-    .send(chunks.join(""));
+    .header("Connection", "keep-alive")
+    .send(Readable.from(generateSseFrames()));
 }
 
 export async function registerAiRoutes(
