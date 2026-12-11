@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
 ### Added
 - **M11 進階 EPUB 排版與跨書全域筆記庫**：
   - `epubParser` 與 `ChapterBlock` 擴充支援行內格式（`strong`／`em`／`code`）安全解析與 EPUB ZIP 內插圖 Blob URL 還原（切換書籍／卸載自動呼叫 `revokeEpubObjectUrls` 釋放記憶體）。
