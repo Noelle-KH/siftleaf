@@ -437,6 +437,38 @@ export function ReaderShell({
     }
   }, [floatingSelection]);
 
+  // Auto-dismiss floating toolbar when clicking outside or clearing text selection
+  useEffect(() => {
+    if (!floatingSelection) return;
+
+    const handlePointerDownOutside = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (target && floatingToolbarRef.current?.contains(target)) {
+        return;
+      }
+      setFloatingSelection(null);
+    };
+
+    const handleSelectionChange = () => {
+      if (document.activeElement && floatingToolbarRef.current?.contains(document.activeElement)) {
+        return;
+      }
+      const text = window.getSelection()?.toString().trim() ?? "";
+      if (!text) {
+        setFloatingSelection(null);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDownOutside);
+    document.addEventListener("touchstart", handlePointerDownOutside);
+    document.addEventListener("selectionchange", handleSelectionChange);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDownOutside);
+      document.removeEventListener("touchstart", handlePointerDownOutside);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+    };
+  }, [floatingSelection]);
+
   const handleCanvasSelection = (chapterTitle: string, location: string) => {
     const sel = window.getSelection();
     const selectedText = sel?.toString().trim() ?? "";

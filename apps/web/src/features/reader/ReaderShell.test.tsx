@@ -283,6 +283,10 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     expect(parsedLeft).toBeLessThanOrEqual(1024 - 300);
     expect(parsedLeft).toBeGreaterThanOrEqual(12);
 
+    // Clicking outside the floating toolbar (e.g. clearing selection in blank area) dismisses it
+    fireEvent.mouseDown(screen.getByTestId("reader-scroll-container"));
+    expect(screen.queryByTestId("floating-highlight-toolbar")).not.toBeInTheDocument();
+
     vi.restoreAllMocks();
   });
 });
