@@ -66,6 +66,18 @@ const EMPTY_STATS: ReadingStats = {
   totalBooksCount: 0,
 };
 
+function normalizePreferences(raw: Partial<UserPreferences>): UserPreferences {
+  return {
+    ...DEFAULT_USER_PREFERENCES,
+    ...raw,
+    highlightPalette: Array.isArray(raw.highlightPalette)
+      ? raw.highlightPalette
+      : DEFAULT_USER_PREFERENCES.highlightPalette,
+    presetAreas: Array.isArray(raw.presetAreas) ? raw.presetAreas : [],
+    presetTags: Array.isArray(raw.presetTags) ? raw.presetTags : [],
+  };
+}
+
 function parsePdfPageFromLocation(location: string | null | undefined): number {
   if (!location) return 1;
   const match = location.match(/(?:page|pdf-text|pdf-page|chapter:pdf-text)[:-](\d+)/);
@@ -205,7 +217,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     ]);
 
     if (prefsRes.ok) {
-      const prefs = (await prefsRes.json()) as UserPreferences;
+      const prefs = normalizePreferences((await prefsRes.json()) as Partial<UserPreferences>);
       setPreferences(prefs);
       setTheme(prefs.theme);
       setAccent(prefs.accentColor);
@@ -397,7 +409,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(patch),
     });
-    if (res.ok) setPreferences((await res.json()) as UserPreferences);
+    if (res.ok) {
+      setPreferences(normalizePreferences((await res.json()) as Partial<UserPreferences>));
+    }
   };
 
   const handleDeleteBook = async (bookId: string) => {
