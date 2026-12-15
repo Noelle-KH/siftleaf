@@ -2,47 +2,49 @@ import { useState, type FormEvent } from "react";
 import type { UpdatePreferencesInput } from "@siftleaf/shared";
 
 export interface TaxonomySettingsPanelProps {
-  presetAreas: readonly string[];
-  presetTags: readonly string[];
+  presetAreas?: readonly string[];
+  presetTags?: readonly string[];
   onUpdate: (patch: UpdatePreferencesInput) => Promise<void> | void;
 }
 
 export function TaxonomySettingsPanel({
-  presetAreas,
-  presetTags,
+  presetAreas = [],
+  presetTags = [],
   onUpdate,
 }: TaxonomySettingsPanelProps) {
+  const safeAreas = Array.isArray(presetAreas) ? presetAreas : [];
+  const safeTags = Array.isArray(presetTags) ? presetTags : [];
   const [areaInput, setAreaInput] = useState("");
   const [tagInput, setTagInput] = useState("");
 
   const handleAddArea = (e: FormEvent) => {
     e.preventDefault();
     const cleaned = areaInput.trim();
-    if (!cleaned || presetAreas.includes(cleaned)) {
+    if (!cleaned || safeAreas.includes(cleaned)) {
       setAreaInput("");
       return;
     }
-    void onUpdate({ presetAreas: [...presetAreas, cleaned] });
+    void onUpdate({ presetAreas: [...safeAreas, cleaned] });
     setAreaInput("");
   };
 
   const handleRemoveArea = (target: string) => {
-    void onUpdate({ presetAreas: presetAreas.filter((a) => a !== target) });
+    void onUpdate({ presetAreas: safeAreas.filter((a) => a !== target) });
   };
 
   const handleAddTag = (e: FormEvent) => {
     e.preventDefault();
     const cleaned = tagInput.trim().replace(/^#+/, "");
-    if (!cleaned || presetTags.includes(cleaned)) {
+    if (!cleaned || safeTags.includes(cleaned)) {
       setTagInput("");
       return;
     }
-    void onUpdate({ presetTags: [...presetTags, cleaned] });
+    void onUpdate({ presetTags: [...safeTags, cleaned] });
     setTagInput("");
   };
 
   const handleRemoveTag = (target: string) => {
-    void onUpdate({ presetTags: presetTags.filter((t) => t !== target) });
+    void onUpdate({ presetTags: safeTags.filter((t) => t !== target) });
   };
 
   return (
@@ -93,13 +95,13 @@ export function TaxonomySettingsPanel({
           </button>
         </form>
 
-        {presetAreas.length === 0 ? (
+        {safeAreas.length === 0 ? (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             尚未建立常用領域。
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {presetAreas.map((area) => (
+            {safeAreas.map((area) => (
               <span
                 key={area}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs border"
@@ -156,13 +158,13 @@ export function TaxonomySettingsPanel({
           </button>
         </form>
 
-        {presetTags.length === 0 ? (
+        {safeTags.length === 0 ? (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             尚未建立常用標籤。
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {presetTags.map((tag) => (
+            {safeTags.map((tag) => (
               <span
                 key={tag}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs border"

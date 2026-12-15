@@ -47,4 +47,25 @@ describe("TaxonomySettingsPanel", () => {
       presetTags: [],
     });
   });
+
+  it("handles undefined presetAreas/presetTags gracefully when backend has not rolled out new fields", () => {
+    const onUpdate = vi.fn();
+
+    render(
+      <TaxonomySettingsPanel
+        presetAreas={undefined as unknown as string[]}
+        presetTags={undefined as unknown as string[]}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    expect(screen.getByText("尚未建立常用領域。")).toBeInTheDocument();
+    expect(screen.getByText("尚未建立常用標籤。")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("新增領域 (Area)"), {
+      target: { value: "Finance" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "新增領域" }));
+    expect(onUpdate).toHaveBeenCalledWith({ presetAreas: ["Finance"] });
+  });
 });
