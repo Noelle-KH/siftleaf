@@ -73,6 +73,8 @@ export interface BookChapterContent {
   title: string;
   text: string;
   blocks?: readonly ChapterBlock[];
+  inToc?: boolean;
+  tocLevel?: number;
 }
 
 export interface ChapterSearchHit {
