@@ -10,6 +10,8 @@ export interface NoteAnnotationItem {
   chapterTitle: string | null;
   location: string;
   textQuote: string | null;
+  textPrefix?: string | null;
+  textSuffix?: string | null;
   noteMarkdown: string | null;
   imageStorageKey: string | null;
 }
@@ -22,7 +24,7 @@ export interface NoteItemCardProps {
     patch: { colorKey: HighlightColorKey; noteMarkdown: string | null },
   ) => void;
   onDelete: (annotationId: string) => void;
-  onJumpToLocation?: (location: string) => void;
+  onJumpToLocation?: (location: string, annotationId?: string) => void;
   onOcrAnnotation?: (annotationId: string) => void;
 }
 
@@ -84,7 +86,7 @@ export function NoteItemCard({
               type="button"
               aria-label={`跳轉原文 ${annotation.id}`}
               title="跳轉至原文位置"
-              onClick={() => onJumpToLocation(annotation.location)}
+              onClick={() => onJumpToLocation(annotation.location, annotation.id)}
               className="px-1.5 py-0.5 text-xs border cursor-pointer"
               style={{
                 borderRadius: "var(--radius-sm)",

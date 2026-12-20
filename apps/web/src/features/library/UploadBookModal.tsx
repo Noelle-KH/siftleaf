@@ -6,6 +6,7 @@ import {
   type DragEvent,
   type FormEvent,
 } from "react";
+import { extractEpubMetadata } from "../reader/epubParser";
 
 export interface UploadBookModalProps {
   isOpen: boolean;
@@ -16,6 +17,8 @@ export interface UploadBookModalProps {
     author: string;
     area?: string;
     tags?: string[];
+    cover?: Blob;
+    totalPages?: number;
   }) => Promise<string | void> | string | void;
   onOpenBook?: (bookId: string) => void;
   presetAreas?: readonly string[];
@@ -44,11 +47,14 @@ export function UploadBookModal({
   presetTags = [],
 }: UploadBookModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const activeFileRef = useRef<File | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [area, setArea] = useState("");
   const [tagsInput, setTagsInput] = useState("");
+  const [coverBlob, setCoverBlob] = useState<Blob | null>(null);
+  const [totalPages, setTotalPages] = useState<number | null>(null);
   const [openImmediately, setOpenImmediately] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,10 +75,27 @@ export function UploadBookModal({
   if (!isOpen) return null;
 
   const applySelectedFile = (file: File | null) => {
+    activeFileRef.current = file;
     setSelectedFile(file);
+    setCoverBlob(null);
+    setTotalPages(null);
     setError(null);
-    if (file && !title) {
+    if (!file) return;
+    if (!title) {
       setTitle(file.name.replace(/\.(epub|pdf)$/i, ""));
+    }
+    if (file.name.toLowerCase().endsWith(".epub") && typeof file.arrayBuffer === "function") {
+      void (async () => {
+        try {
+          const meta = await extractEpubMetadata(await file.arrayBuffer());
+          if (activeFileRef.current !== file) return;
+          if (meta.title) setTitle(meta.title);
+          if (meta.author) setAuthor(meta.author);
+          if (meta.coverBlob) setCoverBlob(meta.coverBlob);
+        } catch {
+          // Ignore malformed EPUB metadata preview; backend still validates upload
+        }
+      })();
     }
   };
 
@@ -124,13 +147,18 @@ export function UploadBookModal({
         author: author.trim(),
         ...(cleanedArea ? { area: cleanedArea } : {}),
         ...(cleanedTags.length > 0 ? { tags: cleanedTags } : {}),
+        ...(coverBlob ? { cover: coverBlob } : {}),
+        ...(totalPages ? { totalPages } : {}),
       });
       const shouldOpen = openImmediately && typeof createdId === "string" && createdId.length > 0;
+      activeFileRef.current = null;
       setSelectedFile(null);
       setTitle("");
       setAuthor("");
       setArea("");
       setTagsInput("");
+      setCoverBlob(null);
+      setTotalPages(null);
       setError(null);
       onClose();
       if (shouldOpen) {

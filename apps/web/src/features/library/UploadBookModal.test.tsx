@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import JSZip from "jszip";
 import { describe, expect, it, vi } from "vitest";
 import { UploadBookModal } from "./UploadBookModal";
 
@@ -88,6 +89,53 @@ describe("UploadBookModal", () => {
       author: "",
       area: "Finance & Trading",
       tags: ["quant", "deep-work"],
+    });
+  });
+
+  it("auto-fills title, author, and cover Blob when selecting a valid EPUB", async () => {
+    const zip = new JSZip();
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <metadata><dc:title>Antifragile</dc:title><dc:creator>Nassim Taleb</dc:creator></metadata>
+        <manifest><item id="cov" href="cover.png" media-type="image/png" properties="cover-image"/></manifest>
+        <spine/>
+      </package>`,
+    );
+    zip.file("OEBPS/cover.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const epubBuf = await zip.generateAsync({ type: "arraybuffer" });
+
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+    render(<UploadBookModal isOpen onClose={vi.fn()} onUpload={onUpload} />);
+
+    const epubFile = new File([epubBuf], "raw-filename.epub", { type: "application/epub+zip" });
+    if (typeof epubFile.arrayBuffer !== "function") {
+      Object.defineProperty(epubFile, "arrayBuffer", { value: async () => epubBuf });
+    }
+
+    fireEvent.change(screen.getByLabelText("選擇 EPUB 或 PDF 檔案"), {
+      target: { files: [epubFile] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("書名")).toHaveValue("Antifragile");
+      expect(screen.getByLabelText("作者")).toHaveValue("Nassim Taleb");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "確認上傳" }));
+    await waitFor(() => {
+      expect(onUpload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          file: epubFile,
+          title: "Antifragile",
+          author: "Nassim Taleb",
+          cover: expect.any(Blob),
+        }),
+      );
     });
   });
 });

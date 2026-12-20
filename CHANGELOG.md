@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
+### Added
+- **M12 深度書籍閱讀體驗打磨**：
+  - **精準劃線錨點與跨樣式高亮**（`packages/shared` `projectHighlightsOntoRuns`、`ReaderShell.tsx`）：選字時擷取前後 32 字元寫入 `text_prefix` / `text_suffix`，支援跨 `strong` / `em` / `code` 行內標籤與同段重複句子的精準高亮。
+  - **EPUB 表格、註腳彈窗與閱讀時間預估**（`epubParser.ts`、`ReaderShell.tsx`、`estimateReadingMinutes`）：安全解析並渲染 `<table>`、點擊行內註腳參照彈出浮動註腳卡片（支援 `Esc` 關閉），並於工具列與底部閱讀 HUD 顯示本章預估剩餘時間。
+  - **自動封面／Metadata 擷取與書架檢視**（`extractEpubMetadata`、`POST /api/books`、`GET /api/books/:id/cover`、`UploadBookModal.tsx`、`LibraryView.tsx`）：上傳 EPUB 自動帶入書名／作者／封面，提供多租戶隔離之封面端點與「清單 / 書架」網格切換。
+  - **IndexedDB 本地書籍快取（LRU）**（`apps/web/src/lib/bookCache.ts`）：以 `bookId:fileSizeBytes` 快取已開啟書籍二進位（預設 300MB LRU 上限），二次開書免重複下載，刪書時同步清理。
+  - **擴充「Aa 外觀設定」與閱讀 HUD**：字級擴充至 `14px–28px`、行距 `1.4–2.2`，新增強調色切換、欄寬（`56ch` / `66ch` / `80ch` / `100%`）、段落間距、靠左／左右對齊、字距微調與重設排版，並於底部新增極簡閱讀 HUD。
+
+### Fixed
+- 修正筆記卡片點擊「跳轉」只回到章節頂端而未定位至目標 `<mark>` 的問題（帶入 `annotationId` 捲動置中並短暫顯示強調色外框）。
+- 修正閱讀器標題（`h1`/`h2`/`h3`）採固定 `rem` 導致內文字級放大時比標題大的問題，改為相對正文的 `em` 比例（`1.55em` / `1.28em` / `1.12em`）。
+- 修正 `App.tsx` 中 `loadWorkspaceData` 依賴 `route.bookId` / `selectedBookId` 導致切換書籍或分頁時重新拉取 `/api/books` 覆寫即時進度的問題。
+- 對齊 `.agents/skills/tdd-feature` 與 `milestone-release` 規範至 `M0–M15+` 並強化保留已合併分支原則。
+
 ## [1.4.0] - 2026-12-11
 
 ### Added

@@ -39,14 +39,18 @@ describe("M1 auth & preferences shared schemas", () => {
     expect(parsed.highlightPalette).toHaveLength(5);
   });
 
-  it("enforces font family, fontSize (16-22), and lineHeight (1.6-2.0) bounds", () => {
+  it("enforces font family, fontSize (14-28), and lineHeight (1.4-2.2) bounds", () => {
     expect(FontFamilySchema.parse("serif")).toBe("serif");
     expect(() => FontFamilySchema.parse("comic")).toThrow();
 
-    expect(() => UpdatePreferencesInputSchema.parse({ fontSize: 15 })).toThrow();
-    expect(() => UpdatePreferencesInputSchema.parse({ fontSize: 23 })).toThrow();
-    expect(() => UpdatePreferencesInputSchema.parse({ lineHeight: 1.5 })).toThrow();
-    expect(() => UpdatePreferencesInputSchema.parse({ lineHeight: 2.1 })).toThrow();
+    expect(() => UpdatePreferencesInputSchema.parse({ fontSize: 13 })).toThrow();
+    expect(() => UpdatePreferencesInputSchema.parse({ fontSize: 29 })).toThrow();
+    expect(UpdatePreferencesInputSchema.parse({ fontSize: 14 }).fontSize).toBe(14);
+    expect(UpdatePreferencesInputSchema.parse({ fontSize: 28 }).fontSize).toBe(28);
+    expect(() => UpdatePreferencesInputSchema.parse({ lineHeight: 1.3 })).toThrow();
+    expect(() => UpdatePreferencesInputSchema.parse({ lineHeight: 2.3 })).toThrow();
+    expect(UpdatePreferencesInputSchema.parse({ lineHeight: 1.4 }).lineHeight).toBe(1.4);
+    expect(UpdatePreferencesInputSchema.parse({ lineHeight: 2.2 }).lineHeight).toBe(2.2);
 
     const validPatch = UpdatePreferencesInputSchema.parse({
       theme: "sepia",

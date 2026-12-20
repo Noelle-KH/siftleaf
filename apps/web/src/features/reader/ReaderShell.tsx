@@ -8,9 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ACCENT_MODES,
   DEFAULT_HIGHLIGHT_PALETTE,
+  estimateReadingMinutes,
+  projectHighlightsOntoRuns,
   searchBookChapters,
   THEME_MODES,
+  type AccentMode,
   type BookChapterContent,
   type BookFormat,
   type FontFamily,
@@ -30,8 +34,43 @@ const APPEARANCE_THEME_LABELS: Record<ThemeMode, string> = {
   sepia: "暖紙",
 };
 
+const APPEARANCE_ACCENT_LABELS: Record<AccentMode, string> = {
+  blue: "深海藍",
+  amber: "暖琥珀",
+  sage: "鼠尾草綠",
+  mono: "極簡墨灰",
+};
+
+interface LocalTypographySettings {
+  contentWidth: "56ch" | "66ch" | "80ch" | "100%";
+  paragraphGap: "0.75em" | "1.25em" | "1.75em";
+  textAlign: "left" | "justify";
+  letterSpacing: "0em" | "0.02em" | "0.05em";
+}
+
+const DEFAULT_TYPOGRAPHY: LocalTypographySettings = {
+  contentWidth: "66ch",
+  paragraphGap: "1.25em",
+  textAlign: "left",
+  letterSpacing: "0.02em",
+};
+
+const TYPOGRAPHY_STORAGE_KEY = "siftleaf:reader-typography";
+
+function loadLocalTypography(): LocalTypographySettings {
+  if (typeof window === "undefined") return DEFAULT_TYPOGRAPHY;
+  try {
+    const raw = window.localStorage?.getItem(TYPOGRAPHY_STORAGE_KEY);
+    if (!raw) return DEFAULT_TYPOGRAPHY;
+    return { ...DEFAULT_TYPOGRAPHY, ...(JSON.parse(raw) as Partial<LocalTypographySettings>) };
+  } catch {
+    return DEFAULT_TYPOGRAPHY;
+  }
+}
+
 export interface ReaderAppearanceState {
   theme: ThemeMode;
+  accentColor?: AccentMode;
   fontFamily: FontFamily;
   fontSize: number;
   lineHeight: number;
@@ -41,6 +80,8 @@ export interface ReaderHighlightMark {
   id: string;
   colorKey: HighlightColorKey;
   textQuote: string;
+  textPrefix?: string | null;
+  textSuffix?: string | null;
   noteMarkdown?: string | null;
 }
 
@@ -61,10 +102,12 @@ export interface ReaderShellProps {
   onProgressChange?: (progressPercent: number, lastLocation: string) => void;
   onSelectChapter?: (chapterId: string) => void;
   onActiveChapterChange?: (chapter: BookChapterContent | null) => void;
-  jumpToChapter?: { id: string; seq: number } | null;
+  jumpToChapter?: { id: string; annotationId?: string; seq: number } | null;
   onCreateHighlight?: (payload: {
     colorKey: HighlightColorKey;
     textQuote: string;
+    textPrefix?: string;
+    textSuffix?: string;
     chapterTitle: string;
     location: string;
   }) => void;
@@ -93,68 +136,52 @@ export interface ReaderShellProps {
   rightPanel?: ReactNode;
 }
 
-function renderHighlightedText(
-  text: string,
-  highlights: readonly ReaderHighlightMark[],
-  onMarkClick?: (mark: ReaderHighlightMark, rect: DOMRect) => void,
-): ReactNode {
-  if (highlights.length === 0) return text;
-  let segments: Array<{ text: string; highlight?: ReaderHighlightMark }> = [{ text }];
-
-  for (const hl of highlights) {
-    if (!hl.textQuote) continue;
-    const nextSegments: Array<{ text: string; highlight?: ReaderHighlightMark }> = [];
-    for (const seg of segments) {
-      if (seg.highlight) {
-        nextSegments.push(seg);
-        continue;
-      }
-      const idx = seg.text.indexOf(hl.textQuote);
-      if (idx === -1) {
-        nextSegments.push(seg);
-      } else {
-        if (idx > 0) nextSegments.push({ text: seg.text.slice(0, idx) });
-        nextSegments.push({ text: hl.textQuote, highlight: hl });
-        const rest = seg.text.slice(idx + hl.textQuote.length);
-        if (rest) nextSegments.push({ text: rest });
-      }
-    }
-    segments = nextSegments;
-  }
-
-  return segments.map((seg, i) =>
-    seg.highlight ? (
-      <mark
-        key={i}
-        data-annotation-id={seg.highlight.id}
-        onClick={(e) => {
-          if (!onMarkClick) return;
-          e.stopPropagation();
-          onMarkClick(seg.highlight!, e.currentTarget.getBoundingClientRect());
-        }}
-        style={{
-          backgroundColor: `var(--hl-${seg.highlight.colorKey}-bg)`,
-          color: "inherit",
-          borderRadius: "2px",
-          padding: "0 2px",
-          cursor: onMarkClick ? "pointer" : undefined,
-        }}
-      >
-        {seg.text}
-      </mark>
-    ) : (
-      <span key={i}>{seg.text}</span>
-    ),
-  );
-}
-
 function renderRunsWithHighlights(
   runs: readonly InlineTextRun[],
   highlights: readonly ReaderHighlightMark[],
   onMarkClick?: (mark: ReaderHighlightMark, rect: DOMRect) => void,
+  footnotes?: Record<string, string>,
+  onFootnoteClick?: (id: string, text: string, rect: DOMRect) => void,
+  focusedAnnotationId?: string | null,
 ): ReactNode {
-  return runs.map((run, idx) => {
-    let content: ReactNode = renderHighlightedText(run.text, highlights, onMarkClick);
+  const projected = projectHighlightsOntoRuns(
+    runs,
+    highlights.map((hl) => ({
+      id: hl,
+      quote: hl.textQuote,
+      prefix: hl.textPrefix ?? null,
+      suffix: hl.textSuffix ?? null,
+    })),
+  );
+
+  return projected.map((run, idx) => {
+    if (run.footnoteId && footnotes?.[run.footnoteId]) {
+      const fnId = run.footnoteId;
+      const fnText = footnotes[fnId]!;
+      return (
+        <button
+          key={idx}
+          type="button"
+          data-testid={`footnote-ref-${fnId}`}
+          aria-label={`註腳 ${run.text}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onFootnoteClick?.(fnId, fnText, e.currentTarget.getBoundingClientRect());
+          }}
+          className="inline-flex items-center px-1 mx-0.5 text-[0.75em] font-medium align-super border cursor-pointer"
+          style={{
+            borderRadius: "var(--radius-sm)",
+            borderColor: "var(--accent-primary)",
+            backgroundColor: "var(--accent-subtle)",
+            color: "var(--accent-primary)",
+          }}
+        >
+          {run.text}
+        </button>
+      );
+    }
+
+    let content: ReactNode = run.text;
     if (run.code) {
       content = (
         <code
@@ -175,8 +202,82 @@ function renderRunsWithHighlights(
     if (run.bold) {
       content = <strong>{content}</strong>;
     }
+    if (run.highlightId) {
+      const mark = run.highlightId;
+      const isFocused = focusedAnnotationId === mark.id;
+      return (
+        <mark
+          key={idx}
+          data-annotation-id={mark.id}
+          data-focused-annotation={isFocused ? "true" : undefined}
+          onClick={(e) => {
+            if (!onMarkClick) return;
+            e.stopPropagation();
+            onMarkClick(mark, e.currentTarget.getBoundingClientRect());
+          }}
+          style={{
+            backgroundColor: `var(--hl-${mark.colorKey}-bg)`,
+            color: "inherit",
+            borderRadius: "2px",
+            padding: "0 2px",
+            cursor: onMarkClick ? "pointer" : undefined,
+            ...(isFocused
+              ? { outline: "2px solid var(--accent-primary)", outlineOffset: "2px" }
+              : {}),
+          }}
+        >
+          {content}
+        </mark>
+      );
+    }
     return <span key={idx}>{content}</span>;
   });
+}
+
+function renderHighlightedText(
+  text: string,
+  highlights: readonly ReaderHighlightMark[],
+  onMarkClick?: (mark: ReaderHighlightMark, rect: DOMRect) => void,
+  focusedAnnotationId?: string | null,
+): ReactNode {
+  if (highlights.length === 0) return text;
+  return renderRunsWithHighlights(
+    [{ text }],
+    highlights,
+    onMarkClick,
+    undefined,
+    undefined,
+    focusedAnnotationId,
+  );
+}
+
+function extractSelectionContext(range: Range): { textPrefix?: string; textSuffix?: string } {
+  try {
+    const startNode = range.startContainer;
+    const baseEl =
+      startNode.nodeType === Node.ELEMENT_NODE ? (startNode as Element) : startNode.parentElement;
+    const blockEl = baseEl?.closest("p, blockquote, li, h1, h2, h3, article");
+    if (!blockEl) return {};
+
+    const preRange = document.createRange();
+    preRange.selectNodeContents(blockEl);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    const rawPrefix = preRange.toString().replace(/\s+/g, " ");
+    const textPrefix = rawPrefix.slice(-32);
+
+    const postRange = document.createRange();
+    postRange.selectNodeContents(blockEl);
+    postRange.setStart(range.endContainer, range.endOffset);
+    const rawSuffix = postRange.toString().replace(/\s+/g, " ");
+    const textSuffix = rawSuffix.slice(0, 32);
+
+    return {
+      ...(textPrefix ? { textPrefix } : {}),
+      ...(textSuffix ? { textSuffix } : {}),
+    };
+  } catch {
+    return {};
+  }
 }
 
 function parseChapterLocation(
@@ -251,6 +352,8 @@ export function ReaderShell({
   const [searchQuery, setSearchQuery] = useState("");
   const [floatingSelection, setFloatingSelection] = useState<{
     text: string;
+    textPrefix?: string;
+    textSuffix?: string;
     chapterTitle: string;
     location: string;
     anchor: { left: number; right: number; top: number; bottom: number };
@@ -263,9 +366,31 @@ export function ReaderShell({
     left: number;
     noteDraft: string;
   } | null>(null);
+  const [activeFootnote, setActiveFootnote] = useState<{
+    id: string;
+    text: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null);
+  const [typography, setTypography] = useState<LocalTypographySettings>(loadLocalTypography);
+
+  const updateTypography = useCallback((patch: Partial<LocalTypographySettings>) => {
+    setTypography((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage?.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const floatingToolbarRef = useRef<HTMLDivElement | null>(null);
   const markPopoverRef = useRef<HTMLDivElement | null>(null);
+  const footnotePopoverRef = useRef<HTMLDivElement | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const scrollThrottleRef = useRef<number | null>(null);
   const lastReportedLocationRef = useRef<string | null>(null);
@@ -440,6 +565,9 @@ export function ReaderShell({
       if (cheatsheetOpen) {
         event.preventDefault();
         setCheatsheetOpen(false);
+      } else if (activeFootnote) {
+        event.preventDefault();
+        setActiveFootnote(null);
       } else if (activeMarkPopover) {
         event.preventDefault();
         setActiveMarkPopover(null);
@@ -456,7 +584,29 @@ export function ReaderShell({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cheatsheetOpen, activeMarkPopover, appearanceOpen, floatingSelection, cropMode]);
+  }, [
+    cheatsheetOpen,
+    activeFootnote,
+    activeMarkPopover,
+    appearanceOpen,
+    floatingSelection,
+    cropMode,
+  ]);
+
+  useEffect(() => {
+    if (!activeFootnote) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (target && footnotePopoverRef.current?.contains(target)) return;
+      setActiveFootnote(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, [activeFootnote]);
 
   useEffect(() => {
     if (!activeMarkPopover) return;
@@ -477,6 +627,7 @@ export function ReaderShell({
     (mark: ReaderHighlightMark, rect: DOMRect) => {
       if (!onUpdateHighlight && !onDeleteHighlight) return;
       setFloatingSelection(null);
+      setActiveFootnote(null);
       const pos = computeClampedToolbarPos(rect, 280, 160);
       setActiveMarkPopover({
         mark,
@@ -486,6 +637,18 @@ export function ReaderShell({
       });
     },
     [onUpdateHighlight, onDeleteHighlight],
+  );
+
+  const handleFootnoteClick = useCallback((id: string, text: string, rect: DOMRect) => {
+    setFloatingSelection(null);
+    setActiveMarkPopover(null);
+    const pos = computeClampedToolbarPos(rect, 300, 120);
+    setActiveFootnote({ id, text, top: pos.top, left: pos.left });
+  }, []);
+
+  const chapterReadingMinutes = useMemo(
+    () => (activeChapter ? estimateReadingMinutes(activeChapter.text) : 0),
+    [activeChapter],
   );
 
   const computedProgress =
@@ -525,13 +688,60 @@ export function ReaderShell({
     [chapters, onSelectChapter, readingMode, updateChapterIndex],
   );
 
-  // External jump request (e.g. clicking a note card in the right sidebar)
+  // External jump request (e.g. clicking a note card in the right sidebar or /notes)
   const lastJumpSeqRef = useRef<number>(0);
   useEffect(() => {
     if (!jumpToChapter || jumpToChapter.seq === lastJumpSeqRef.current) return;
+    if (chapters.length === 0) return;
     lastJumpSeqRef.current = jumpToChapter.seq;
-    handleSelectChapterById(jumpToChapter.id);
-  }, [jumpToChapter, handleSelectChapterById]);
+
+    let targetChapterId = jumpToChapter.id;
+    let idx = chapters.findIndex((c) => c.id === targetChapterId);
+    if (idx === -1 && jumpToChapter.annotationId) {
+      const targetHl = highlights.find((h) => h.id === jumpToChapter.annotationId);
+      if (targetHl?.textQuote) {
+        const fallbackIdx = chapters.findIndex((c) => c.text.includes(targetHl.textQuote));
+        if (fallbackIdx !== -1) {
+          idx = fallbackIdx;
+          targetChapterId = chapters[fallbackIdx]!.id;
+        }
+      }
+    }
+
+    if (idx !== -1) {
+      if (jumpToChapter.annotationId) {
+        const annId = jumpToChapter.annotationId;
+        suppressScrollUntilRef.current = Date.now() + 1000;
+        updateChapterIndex(idx);
+        onSelectChapter?.(targetChapterId);
+        window.setTimeout(() => {
+          const markEl = document.querySelector<HTMLElement>(`mark[data-annotation-id="${annId}"]`);
+          if (markEl && typeof markEl.scrollIntoView === "function") {
+            markEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            setFocusedAnnotationId(annId);
+            if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current);
+            focusTimerRef.current = window.setTimeout(() => {
+              setFocusedAnnotationId((prev) => (prev === annId ? null : prev));
+            }, 1500);
+          } else if (readingMode === "scrolled") {
+            document
+              .getElementById(`chapter-${targetChapterId}`)
+              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }, 80);
+      } else {
+        handleSelectChapterById(targetChapterId);
+      }
+    }
+  }, [
+    jumpToChapter,
+    chapters,
+    highlights,
+    readingMode,
+    updateChapterIndex,
+    onSelectChapter,
+    handleSelectChapterById,
+  ]);
 
   const handleMainScroll = () => {
     if (!onProgressChange || !mainScrollRef.current) return;
@@ -688,9 +898,13 @@ export function ReaderShell({
     }
 
     let anchor = { left: 240, right: 320, top: 168, bottom: 192 };
+    let context: { textPrefix?: string; textSuffix?: string } = {};
     if (sel && sel.rangeCount > 0) {
-      const rect = sel.getRangeAt(0).getBoundingClientRect();
-      if (rect.width > 0 || rect.height > 0) {
+      const range = sel.getRangeAt(0);
+      context = extractSelectionContext(range);
+      const rect =
+        typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+      if (rect && (rect.width > 0 || rect.height > 0)) {
         anchor = {
           left: rect.left,
           right: rect.right || rect.left + rect.width,
@@ -703,6 +917,7 @@ export function ReaderShell({
     const pos = computeClampedToolbarPos(anchor);
     setFloatingSelection({
       text: selectedText,
+      ...context,
       chapterTitle,
       location,
       anchor,
@@ -716,6 +931,8 @@ export function ReaderShell({
     onCreateHighlight?.({
       colorKey,
       textQuote: floatingSelection.text,
+      ...(floatingSelection.textPrefix ? { textPrefix: floatingSelection.textPrefix } : {}),
+      ...(floatingSelection.textSuffix ? { textSuffix: floatingSelection.textSuffix } : {}),
       chapterTitle: floatingSelection.chapterTitle,
       location: floatingSelection.location,
     });
@@ -772,6 +989,15 @@ export function ReaderShell({
             目錄
           </button>
           <span className="font-medium truncate max-w-xs">{title}</span>
+          {chapterReadingMinutes > 0 && (
+            <span
+              data-testid="chapter-reading-time"
+              className="text-xs shrink-0"
+              style={{ color: "var(--text-muted)" }}
+            >
+              約 {chapterReadingMinutes} 分鐘
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 relative">
@@ -889,20 +1115,60 @@ export function ReaderShell({
           >
             <div className="flex items-center justify-between">
               <span className="font-semibold">閱讀外觀</span>
-              <button
-                type="button"
-                aria-label="關閉外觀設定"
-                onClick={() => setAppearanceOpen(false)}
-                className="px-1.5 py-0.5 border cursor-pointer"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                關閉
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => updateTypography(DEFAULT_TYPOGRAPHY)}
+                  className="px-1.5 py-0.5 border cursor-pointer"
+                  style={{
+                    borderRadius: "var(--radius-sm)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  重設排版
+                </button>
+                <button
+                  type="button"
+                  aria-label="關閉外觀設定"
+                  onClick={() => setAppearanceOpen(false)}
+                  className="px-1.5 py-0.5 border cursor-pointer"
+                  style={{
+                    borderRadius: "var(--radius-sm)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  關閉
+                </button>
+              </div>
             </div>
+
+            {appearance.accentColor && (
+              <div className="space-y-1.5">
+                <span style={{ color: "var(--text-secondary)" }}>強調色</span>
+                <div className="flex items-center gap-2">
+                  {ACCENT_MODES.map((acc) => (
+                    <button
+                      key={acc}
+                      type="button"
+                      aria-label={`強調色 ${APPEARANCE_ACCENT_LABELS[acc]}`}
+                      onClick={() => onUpdateAppearance({ accentColor: acc })}
+                      className="w-6 h-6 rounded-full cursor-pointer border"
+                      style={{
+                        backgroundColor: `var(--swatch-accent-${acc})`,
+                        borderColor: "var(--border-strong)",
+                        outline:
+                          appearance.accentColor === acc
+                            ? "2px solid var(--accent-primary)"
+                            : "none",
+                        outlineOffset: "2px",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <span style={{ color: "var(--text-secondary)" }}>主題</span>
@@ -981,9 +1247,9 @@ export function ReaderShell({
                 <button
                   type="button"
                   aria-label="縮小字級"
-                  disabled={appearance.fontSize <= 16}
+                  disabled={appearance.fontSize <= 14}
                   onClick={() =>
-                    onUpdateAppearance({ fontSize: Math.max(16, appearance.fontSize - 1) })
+                    onUpdateAppearance({ fontSize: Math.max(14, appearance.fontSize - 1) })
                   }
                   className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
                   style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
@@ -994,9 +1260,9 @@ export function ReaderShell({
                 <button
                   type="button"
                   aria-label="放大字級"
-                  disabled={appearance.fontSize >= 22}
+                  disabled={appearance.fontSize >= 28}
                   onClick={() =>
-                    onUpdateAppearance({ fontSize: Math.min(22, appearance.fontSize + 1) })
+                    onUpdateAppearance({ fontSize: Math.min(28, appearance.fontSize + 1) })
                   }
                   className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
                   style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
@@ -1012,10 +1278,10 @@ export function ReaderShell({
                 <button
                   type="button"
                   aria-label="縮小行距"
-                  disabled={appearance.lineHeight <= 1.6}
+                  disabled={appearance.lineHeight <= 1.4}
                   onClick={() =>
                     onUpdateAppearance({
-                      lineHeight: Math.max(1.6, Number((appearance.lineHeight - 0.1).toFixed(1))),
+                      lineHeight: Math.max(1.4, Number((appearance.lineHeight - 0.1).toFixed(1))),
                     })
                   }
                   className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
@@ -1029,10 +1295,10 @@ export function ReaderShell({
                 <button
                   type="button"
                   aria-label="增加行距"
-                  disabled={appearance.lineHeight >= 2.0}
+                  disabled={appearance.lineHeight >= 2.2}
                   onClick={() =>
                     onUpdateAppearance({
-                      lineHeight: Math.min(2.0, Number((appearance.lineHeight + 0.1).toFixed(1))),
+                      lineHeight: Math.min(2.2, Number((appearance.lineHeight + 0.1).toFixed(1))),
                     })
                   }
                   className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
@@ -1040,6 +1306,156 @@ export function ReaderShell({
                 >
                   +
                 </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span style={{ color: "var(--text-secondary)" }}>欄寬</span>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ["56ch", "窄"],
+                    ["66ch", "適中"],
+                    ["80ch", "寬"],
+                    ["100%", "全寬"],
+                  ] as const
+                ).map(([w, label]) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => updateTypography({ contentWidth: w })}
+                    className="px-1.5 py-1 border cursor-pointer"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        typography.contentWidth === w
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        typography.contentWidth === w
+                          ? "var(--accent-subtle)"
+                          : "var(--bg-surface)",
+                      color:
+                        typography.contentWidth === w
+                          ? "var(--accent-primary)"
+                          : "var(--text-primary)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span style={{ color: "var(--text-secondary)" }}>段落間距</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ["0.75em", "緊湊"],
+                    ["1.25em", "適中"],
+                    ["1.75em", "寬鬆"],
+                  ] as const
+                ).map(([gap, label]) => (
+                  <button
+                    key={gap}
+                    type="button"
+                    onClick={() => updateTypography({ paragraphGap: gap })}
+                    className="px-2 py-1 border cursor-pointer"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        typography.paragraphGap === gap
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        typography.paragraphGap === gap
+                          ? "var(--accent-subtle)"
+                          : "var(--bg-surface)",
+                      color:
+                        typography.paragraphGap === gap
+                          ? "var(--accent-primary)"
+                          : "var(--text-primary)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <span style={{ color: "var(--text-secondary)" }}>對齊</span>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      ["left", "靠左"],
+                      ["justify", "左右對齊"],
+                    ] as const
+                  ).map(([align, label]) => (
+                    <button
+                      key={align}
+                      type="button"
+                      onClick={() => updateTypography({ textAlign: align })}
+                      className="px-1.5 py-1 border cursor-pointer"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        borderColor:
+                          typography.textAlign === align
+                            ? "var(--accent-primary)"
+                            : "var(--border-subtle)",
+                        backgroundColor:
+                          typography.textAlign === align
+                            ? "var(--accent-subtle)"
+                            : "var(--bg-surface)",
+                        color:
+                          typography.textAlign === align
+                            ? "var(--accent-primary)"
+                            : "var(--text-primary)",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <span style={{ color: "var(--text-secondary)" }}>字距</span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ["0em", "標準"],
+                      ["0.02em", "微寬"],
+                      ["0.05em", "寬鬆"],
+                    ] as const
+                  ).map(([ls, label]) => (
+                    <button
+                      key={ls}
+                      type="button"
+                      onClick={() => updateTypography({ letterSpacing: ls })}
+                      className="px-1 py-1 border cursor-pointer"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        borderColor:
+                          typography.letterSpacing === ls
+                            ? "var(--accent-primary)"
+                            : "var(--border-subtle)",
+                        backgroundColor:
+                          typography.letterSpacing === ls
+                            ? "var(--accent-subtle)"
+                            : "var(--bg-surface)",
+                        color:
+                          typography.letterSpacing === ls
+                            ? "var(--accent-primary)"
+                            : "var(--text-primary)",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -1170,7 +1586,15 @@ export function ReaderShell({
               })
             ) : (
               <>
-                <div className="max-w-[66ch] mx-auto w-full space-y-14">
+                <div
+                  data-testid="reader-content-column"
+                  className="mx-auto w-full space-y-14"
+                  style={{
+                    maxWidth: typography.contentWidth,
+                    textAlign: typography.textAlign,
+                    letterSpacing: typography.letterSpacing,
+                  }}
+                >
                   {visibleChapters.map((ch) => {
                     const paragraphs = ch.text
                       .split(/\n{2,}/)
@@ -1190,13 +1614,13 @@ export function ReaderShell({
                         {ch.title && (
                           <h1
                             data-testid={ch.id === activeChapter?.id ? "active-chapter" : undefined}
-                            className="text-xl font-semibold mb-6 pb-3 border-b"
+                            className="text-[1.55em] font-bold leading-snug tracking-tight mb-7 pb-3 border-b"
                             style={{ borderColor: "var(--border-subtle)" }}
                           >
                             {ch.title}
                           </h1>
                         )}
-                        <div className="space-y-5">
+                        <div className="flex flex-col" style={{ rowGap: typography.paragraphGap }}>
                           {ch.blocks && ch.blocks.length > 0
                             ? ch.blocks.map((block, bIdx) => {
                                 if (block.type === "image") {
@@ -1225,23 +1649,72 @@ export function ReaderShell({
                                 if (block.type === "heading") {
                                   if (block.level === 2) {
                                     return (
-                                      <h2 key={bIdx} className="text-lg font-semibold mt-7 mb-2">
+                                      <h2
+                                        key={bIdx}
+                                        className="text-[1.28em] font-semibold leading-snug mt-6 mb-1"
+                                      >
                                         {renderHighlightedText(
                                           block.text,
                                           highlights,
                                           handleMarkClick,
+                                          focusedAnnotationId,
                                         )}
                                       </h2>
                                     );
                                   }
                                   return (
-                                    <h3 key={bIdx} className="text-base font-semibold mt-5 mb-1">
+                                    <h3
+                                      key={bIdx}
+                                      className="text-[1.12em] font-semibold leading-snug mt-4 mb-0.5"
+                                    >
                                       {renderHighlightedText(
                                         block.text,
                                         highlights,
                                         handleMarkClick,
+                                        focusedAnnotationId,
                                       )}
                                     </h3>
+                                  );
+                                }
+                                if (block.type === "table") {
+                                  return (
+                                    <div key={bIdx} className="overflow-x-auto my-4">
+                                      <table
+                                        className="w-full text-sm border-collapse border"
+                                        style={{ borderColor: "var(--border-subtle)" }}
+                                      >
+                                        {block.headers.length > 0 && (
+                                          <thead style={{ backgroundColor: "var(--bg-subtle)" }}>
+                                            <tr>
+                                              {block.headers.map((header, hIdx) => (
+                                                <th
+                                                  key={hIdx}
+                                                  className="px-3 py-2 text-left font-semibold border"
+                                                  style={{ borderColor: "var(--border-subtle)" }}
+                                                >
+                                                  {header}
+                                                </th>
+                                              ))}
+                                            </tr>
+                                          </thead>
+                                        )}
+                                        <tbody>
+                                          {block.rows.map((row, rIdx) => (
+                                            <tr key={rIdx}>
+                                              {row.map((cell, cIdx) => (
+                                                <td
+                                                  key={cIdx}
+                                                  className="px-3 py-2 border align-top"
+                                                  style={{ borderColor: "var(--border-subtle)" }}
+                                                >
+                                                  {cell}
+                                                </td>
+                                              ))}
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
                                   );
                                 }
                                 if (block.type === "blockquote") {
@@ -1259,11 +1732,15 @@ export function ReaderShell({
                                             block.runs,
                                             highlights,
                                             handleMarkClick,
+                                            ch.footnotes,
+                                            handleFootnoteClick,
+                                            focusedAnnotationId,
                                           )
                                         : renderHighlightedText(
                                             block.text,
                                             highlights,
                                             handleMarkClick,
+                                            focusedAnnotationId,
                                           )}
                                     </blockquote>
                                   );
@@ -1277,31 +1754,45 @@ export function ReaderShell({
                                     >
                                       {block.items.map((item, iIdx) => (
                                         <li key={iIdx} className="break-words">
-                                          {renderHighlightedText(item, highlights, handleMarkClick)}
+                                          {renderHighlightedText(
+                                            item,
+                                            highlights,
+                                            handleMarkClick,
+                                            focusedAnnotationId,
+                                          )}
                                         </li>
                                       ))}
                                     </ListTag>
                                   );
                                 }
                                 return (
-                                  <p key={bIdx} className="tracking-[0.02em] break-words">
+                                  <p key={bIdx} className="break-words">
                                     {block.runs && block.runs.length > 0
                                       ? renderRunsWithHighlights(
                                           block.runs,
                                           highlights,
                                           handleMarkClick,
+                                          ch.footnotes,
+                                          handleFootnoteClick,
+                                          focusedAnnotationId,
                                         )
                                       : renderHighlightedText(
                                           block.text,
                                           highlights,
                                           handleMarkClick,
+                                          focusedAnnotationId,
                                         )}
                                   </p>
                                 );
                               })
                             : (paragraphs.length > 0 ? paragraphs : [ch.text]).map((para, pIdx) => (
-                                <p key={pIdx} className="tracking-[0.02em] break-words">
-                                  {renderHighlightedText(para, highlights, handleMarkClick)}
+                                <p key={pIdx} className="break-words">
+                                  {renderHighlightedText(
+                                    para,
+                                    highlights,
+                                    handleMarkClick,
+                                    focusedAnnotationId,
+                                  )}
                                 </p>
                               ))}
                         </div>
@@ -1371,6 +1862,24 @@ export function ReaderShell({
         )}
       </div>
 
+      {/* Subtle Bottom Reading HUD */}
+      <footer
+        data-testid="reader-hud"
+        className="shrink-0 px-4 py-1.5 border-t flex items-center justify-between text-[11px]"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-subtle)",
+          color: "var(--text-muted)",
+          fontFamily: "var(--font-ui)",
+        }}
+      >
+        <span className="truncate max-w-[60%]">{activeChapter?.title || title}</span>
+        <span>
+          {computedProgress}%
+          {chapterReadingMinutes > 0 ? ` · 約 ${chapterReadingMinutes} 分鐘` : ""}
+        </span>
+      </footer>
+
       {/* Floating Scroll-to-Top Button */}
       <button
         type="button"
@@ -1400,6 +1909,46 @@ export function ReaderShell({
             onSelectColor={handlePickHighlightColor}
             onAskAi={handleFloatingAskAi}
           />
+        </div>
+      )}
+
+      {activeFootnote && (
+        <div
+          ref={footnotePopoverRef}
+          role="dialog"
+          aria-label="註腳說明"
+          data-testid="footnote-popover"
+          className="fixed z-40 w-72 max-w-[85vw] p-3 border shadow-lg space-y-2 text-xs"
+          style={{
+            top: `${activeFootnote.top}px`,
+            left: `${activeFootnote.left}px`,
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            borderRadius: "var(--radius-md)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-semibold" style={{ color: "var(--accent-primary)" }}>
+              註腳
+            </span>
+            <button
+              type="button"
+              aria-label="關閉註腳"
+              onClick={() => setActiveFootnote(null)}
+              className="px-1.5 py-0.5 border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              關閉
+            </button>
+          </div>
+          <p className="leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            {activeFootnote.text}
+          </p>
         </div>
       )}
 

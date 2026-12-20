@@ -183,7 +183,47 @@ function guessImageMime(path: string): string {
   return "application/octet-stream";
 }
 
-function extractInlineRuns(root: Element): InlineTextRun[] | undefined {
+function extractFootnotes(body: Element): {
+  footnotes: Record<string, string>;
+  footnoteNodes: Set<Element>;
+} {
+  const footnotes: Record<string, string> = {};
+  const footnoteNodes = new Set<Element>();
+
+  const candidates = Array.from(body.querySelectorAll("[id]"));
+  for (const el of candidates) {
+    const id = el.getAttribute("id")?.trim();
+    if (!id) continue;
+    const epubType = el.getAttribute("epub:type") ?? el.getAttribute("type") ?? "";
+    const role = el.getAttribute("role") ?? "";
+    const tag = el.tagName.toLowerCase();
+    const isExplicitFootnote =
+      epubType.split(/\s+/).some((t) => t === "footnote" || t === "endnote" || t === "rearnote") ||
+      role === "doc-footnote" ||
+      role === "doc-endnote" ||
+      (tag === "aside" && Boolean(body.querySelector(`a[href="#${id}"]`)));
+    if (!isExplicitFootnote) continue;
+
+    const clone = el.cloneNode(true) as Element;
+    for (const back of Array.from(
+      clone.querySelectorAll("a[role='doc-backlink'], a[epub\\:type='backlink']"),
+    )) {
+      back.remove();
+    }
+    const text = normalizeInlineText(clone.textContent ?? "");
+    if (text) {
+      footnotes[id] = text;
+      footnoteNodes.add(el);
+    }
+  }
+
+  return { footnotes, footnoteNodes };
+}
+
+function extractInlineRuns(
+  root: Element,
+  footnotes: Record<string, string>,
+): InlineTextRun[] | undefined {
   const rawRuns: InlineTextRun[] = [];
   let hasFormatting = false;
 
@@ -205,6 +245,20 @@ function extractInlineRuns(root: Element): InlineTextRun[] | undefined {
     const el = node as Element;
     const tag = el.tagName.toLowerCase();
     if (tag === "script" || tag === "style" || tag === "noscript" || tag === "img") return;
+
+    if (tag === "a") {
+      const href = el.getAttribute("href") ?? "";
+      const hashIdx = href.indexOf("#");
+      const targetId = hashIdx !== -1 ? href.slice(hashIdx + 1).trim() : "";
+      if (targetId && footnotes[targetId]) {
+        const label = normalizeInlineText(el.textContent ?? "");
+        if (label) {
+          hasFormatting = true;
+          rawRuns.push({ text: label, footnoteId: targetId });
+          return;
+        }
+      }
+    }
 
     const nextStyle = { ...style };
     if (tag === "strong" || tag === "b") {
@@ -235,6 +289,8 @@ function extractInlineRuns(root: Element): InlineTextRun[] | undefined {
     const prev = merged[merged.length - 1];
     if (
       prev &&
+      !prev.footnoteId &&
+      !r.footnoteId &&
       Boolean(prev.bold) === Boolean(r.bold) &&
       Boolean(prev.italic) === Boolean(r.italic) &&
       Boolean(prev.code) === Boolean(r.code)
@@ -245,12 +301,45 @@ function extractInlineRuns(root: Element): InlineTextRun[] | undefined {
     }
   }
 
-  if (merged[0]) merged[0].text = merged[0].text.replace(/^\s+/, "");
+  if (merged[0] && !merged[0].footnoteId) merged[0].text = merged[0].text.replace(/^\s+/, "");
   const last = merged[merged.length - 1];
-  if (last) last.text = last.text.replace(/\s+$/, "");
+  if (last && !last.footnoteId) last.text = last.text.replace(/\s+$/, "");
 
   const filtered = merged.filter((r) => r.text.length > 0);
   return filtered.length > 0 ? filtered : undefined;
+}
+
+function parseTableBlock(tableEl: Element): ChapterBlock | null {
+  const theadRows = Array.from(tableEl.querySelectorAll("thead tr"));
+  let headers: string[] = [];
+  const rows: string[][] = [];
+
+  if (theadRows.length > 0) {
+    headers = Array.from(theadRows[0]!.querySelectorAll("th, td")).map((cell) =>
+      normalizeInlineText(cell.textContent ?? ""),
+    );
+  }
+
+  const allRows = Array.from(tableEl.querySelectorAll("tr"));
+  for (const tr of allRows) {
+    if (tr.closest("thead")) continue;
+    const cells = Array.from(tr.querySelectorAll("th, td")).map((cell) =>
+      normalizeInlineText(cell.textContent ?? ""),
+    );
+    if (cells.length === 0 || cells.every((c) => !c)) continue;
+    if (
+      headers.length === 0 &&
+      rows.length === 0 &&
+      Array.from(tr.children).every((c) => c.tagName.toLowerCase() === "th")
+    ) {
+      headers = cells;
+    } else {
+      rows.push(cells);
+    }
+  }
+
+  if (headers.length === 0 && rows.length === 0) return null;
+  return { type: "table", headers, rows };
 }
 
 async function extractSemanticContent(
@@ -259,7 +348,7 @@ async function extractSemanticContent(
   chapterZipPath: string,
   zip: JSZip,
   imageUrlCache: Map<string, string>,
-): Promise<{ text: string; blocks: ChapterBlock[] }> {
+): Promise<{ text: string; blocks: ChapterBlock[]; footnotes?: Record<string, string> }> {
   const body = doc.body;
   if (!body) return { text: "", blocks: [] };
 
@@ -267,6 +356,8 @@ async function extractSemanticContent(
   for (const el of Array.from(body.querySelectorAll("script, style, noscript"))) {
     el.remove();
   }
+
+  const { footnotes, footnoteNodes } = extractFootnotes(body);
 
   const resolveImageBlock = async (imgEl: Element): Promise<ChapterBlock | null> => {
     const rawSrc =
@@ -309,11 +400,20 @@ async function extractSemanticContent(
   };
 
   const blocks: ChapterBlock[] = [];
-  const blockNodes = Array.from(body.querySelectorAll("h1, h2, h3, p, blockquote, ul, ol, img"));
+  const blockNodes = Array.from(
+    body.querySelectorAll("h1, h2, h3, p, blockquote, ul, ol, img, table"),
+  );
 
   for (const node of blockNodes) {
-    // Skip paragraphs nested inside blockquote or list items (already captured by parent)
-    if (node.tagName === "P" && node.closest("blockquote, li")) continue;
+    if (Array.from(footnoteNodes).some((fn) => fn.contains(node))) continue;
+    // Skip paragraphs nested inside blockquote, list items, or table cells (already captured by parent)
+    if (node.tagName === "P" && node.closest("blockquote, li, table")) continue;
+    if (
+      (node.tagName === "UL" || node.tagName === "OL" || node.tagName === "IMG") &&
+      node.closest("table")
+    ) {
+      continue;
+    }
 
     const tag = node.tagName.toLowerCase();
     if (tag === "h1" || tag === "h2" || tag === "h3") {
@@ -325,13 +425,13 @@ async function extractSemanticContent(
     } else if (tag === "p") {
       const text = normalizeInlineText(node.textContent ?? "");
       if (text) {
-        const runs = extractInlineRuns(node);
+        const runs = extractInlineRuns(node, footnotes);
         blocks.push(runs ? { type: "paragraph", text, runs } : { type: "paragraph", text });
       }
     } else if (tag === "blockquote") {
       const text = normalizeInlineText(node.textContent ?? "");
       if (text) {
-        const runs = extractInlineRuns(node);
+        const runs = extractInlineRuns(node, footnotes);
         blocks.push(runs ? { type: "blockquote", text, runs } : { type: "blockquote", text });
       }
     } else if (tag === "ul" || tag === "ol") {
@@ -341,29 +441,39 @@ async function extractSemanticContent(
       if (items.length > 0) {
         blocks.push({ type: "list", ordered: tag === "ol", items });
       }
+    } else if (tag === "table") {
+      const tableBlock = parseTableBlock(node);
+      if (tableBlock) blocks.push(tableBlock);
     } else if (tag === "img") {
       const imgBlock = await resolveImageBlock(node);
       if (imgBlock) blocks.push(imgBlock);
     }
   }
 
+  const hasFootnotes = Object.keys(footnotes).length > 0;
   if (blocks.length > 0) {
     const text = blocks
       .map((b) => {
         if (b.type === "list") return b.items.join("\n");
         if (b.type === "image") return b.alt ?? "";
+        if (b.type === "table") {
+          return [b.headers.join(" | "), ...b.rows.map((r) => r.join(" | "))]
+            .filter(Boolean)
+            .join("\n");
+        }
         return b.text;
       })
       .filter(Boolean)
       .join("\n\n")
       .trim();
-    return { text, blocks };
+    return hasFootnotes ? { text, blocks, footnotes } : { text, blocks };
   }
 
   const fallbackText = (body.textContent ?? "").replace(/\s+\n/g, "\n").trim();
   return {
     text: fallbackText,
     blocks: fallbackText ? [{ type: "paragraph", text: fallbackText }] : [],
+    ...(hasFootnotes ? { footnotes } : {}),
   };
 }
 
@@ -380,6 +490,74 @@ export function revokeEpubObjectUrls(
       }
     }
   }
+}
+
+export interface EpubExtractedMetadata {
+  title?: string;
+  author?: string;
+  coverBlob?: Blob;
+}
+
+export async function extractEpubMetadata(buffer: ArrayBuffer): Promise<EpubExtractedMetadata> {
+  const zip = await JSZip.loadAsync(buffer);
+  const containerXml = await zip.file("META-INF/container.xml")?.async("string");
+  if (!containerXml) return {};
+
+  const opfMatch = containerXml.match(/full-path="([^"]+)"/);
+  const opfPath = opfMatch?.[1];
+  if (!opfPath) return {};
+
+  const opfXml = await getZipFile(zip, opfPath)?.async("string");
+  if (!opfXml) return {};
+
+  const parser = new DOMParser();
+  const opfDoc = parser.parseFromString(opfXml, "application/xml");
+  const title = normalizeInlineText(
+    opfDoc.getElementsByTagNameNS("*", "title")[0]?.textContent ??
+      opfDoc.querySelector("metadata > title")?.textContent ??
+      "",
+  );
+  const author = normalizeInlineText(
+    opfDoc.getElementsByTagNameNS("*", "creator")[0]?.textContent ??
+      opfDoc.querySelector("metadata > creator")?.textContent ??
+      "",
+  );
+
+  const manifestItems = Array.from(opfDoc.querySelectorAll("manifest > item"));
+  const metaCoverId = Array.from(opfDoc.querySelectorAll("metadata > meta"))
+    .find((m) => m.getAttribute("name") === "cover")
+    ?.getAttribute("content");
+
+  const coverItem =
+    manifestItems.find((item) =>
+      (item.getAttribute("properties") ?? "").split(/\s+/).includes("cover-image"),
+    ) ??
+    (metaCoverId
+      ? manifestItems.find((item) => item.getAttribute("id") === metaCoverId)
+      : undefined) ??
+    manifestItems.find((item) => {
+      const id = (item.getAttribute("id") ?? "").toLowerCase();
+      const mt = (item.getAttribute("media-type") ?? "").toLowerCase();
+      return id.includes("cover") && mt.startsWith("image/");
+    });
+
+  let coverBlob: Blob | undefined;
+  const coverHref = coverItem?.getAttribute("href");
+  if (coverHref) {
+    const coverPath = resolveZipPath(opfPath, coverHref);
+    const coverEntry = getZipFile(zip, coverPath);
+    if (coverEntry) {
+      const bytes = await coverEntry.async("arraybuffer");
+      const mime = coverItem?.getAttribute("media-type") || guessImageMime(coverPath);
+      coverBlob = new Blob([bytes], { type: mime });
+    }
+  }
+
+  return {
+    ...(title ? { title } : {}),
+    ...(author ? { author } : {}),
+    ...(coverBlob ? { coverBlob } : {}),
+  };
 }
 
 export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChapterContent[]> {
@@ -436,7 +614,13 @@ export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChap
       ? (tocEntry?.label || bodyHeading || usableDocTitle || "").trim()
       : (bodyHeading || usableDocTitle || `Chapter ${chapters.length + 1}`).trim();
 
-    const { text, blocks } = await extractSemanticContent(doc, title, fullPath, zip, imageUrlCache);
+    const { text, blocks, footnotes } = await extractSemanticContent(
+      doc,
+      title,
+      fullPath,
+      zip,
+      imageUrlCache,
+    );
     if (!text && blocks.length === 0) continue;
 
     chapters.push({
@@ -444,6 +628,7 @@ export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChap
       title,
       text,
       blocks,
+      ...(footnotes ? { footnotes } : {}),
       ...(hasOfficialToc
         ? {
             inToc: Boolean(tocEntry),

@@ -19,6 +19,8 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
       payload: {
         colorKey: HighlightColorKey;
         textQuote: string;
+        textPrefix?: string | null;
+        textSuffix?: string | null;
         chapterTitle: string;
         location: string;
         noteMarkdown?: string | null;
@@ -35,6 +37,8 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
             chapterTitle: payload.chapterTitle,
             location: payload.location,
             textQuote: payload.textQuote,
+            textPrefix: payload.textPrefix ?? null,
+            textSuffix: payload.textSuffix ?? null,
             noteMarkdown: payload.noteMarkdown ?? null,
             imageStorageKey: null,
           },
@@ -56,6 +60,8 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
           chapterTitle: payload.chapterTitle,
           location: payload.location,
           textQuote: payload.textQuote,
+          ...(payload.textPrefix ? { textPrefix: payload.textPrefix } : {}),
+          ...(payload.textSuffix ? { textSuffix: payload.textSuffix } : {}),
           noteMarkdown: payload.noteMarkdown ?? null,
         }),
       });

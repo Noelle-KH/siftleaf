@@ -3,13 +3,13 @@ name: milestone-release
 description: >-
   Executes the Siftleaf Milestone Definition-of-Done (DoD) verification,
   CHANGELOG update, SemVer version bump, merge to main, and Git tagging
-  workflow. Use this skill when finishing a Milestone (M0-M5), preparing a
-  release (v0.1.0-v1.0.0+), or cutting a hotfix tag.
+  workflow. Use this skill when finishing a Milestone (M0-M15+), preparing a
+  release (v0.1.0-v2.0.0+), or cutting a hotfix tag.
 ---
 
 # Siftleaf Milestone & Release Workflow
 
-Follow this checklist when closing a Milestone (M0–M5) or cutting a SemVer release, per `docs/04-TEST-PLAN.md` and `docs/05-GIT-WORKFLOW.md`.
+Follow this checklist when closing a Milestone (M0–M15+) or cutting a SemVer release, per `docs/04-TEST-PLAN.md` and `docs/05-GIT-WORKFLOW.md`.
 
 ## Steps
 
@@ -62,5 +62,5 @@ For every UI/feature Milestone, also run Playwright E2E tests (`pnpm test:e2e`, 
   ```powershell
   git tag -a vX.Y.Z -m "Release vX.Y.Z — <concise summary>"
   ```
-- Preserve merged short-lived branches to keep the Git tree history intact (do not delete merged branches).
+- Preserve merged short-lived branches to keep the Git tree history intact (NEVER run `git branch -d` or `git branch -D` on merged branches).
 - Confirm with the user before pushing to remote (`git push origin main --follow-tags`), since pushing triggers production/preview deployments (Cloudflare Pages / Render).
