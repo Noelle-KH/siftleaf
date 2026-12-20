@@ -377,4 +377,96 @@ describe("M2 Books, Range Streaming & Reading Stats API", () => {
       ).statusCode,
     ).toBe(400);
   });
+
+  it("stores optional cover image and totalPages on upload, enforces tenant IDOR on GET /cover, and deletes cover with book", async () => {
+    const { app, storage, login } = await setup();
+    const cookieA = await login("ca-cov", "sub-a-cov", "a-cov@example.com");
+    const cookieB = await login("cb-cov", "sub-b-cov", "b-cov@example.com");
+
+    const pngCover = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const boundary = "----SiftleafCoverBoundary999";
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\nAntifragile\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="totalPages"\r\n\r\n240\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="antifragile.epub"\r\nContent-Type: application/epub+zip\r\n\r\n`,
+        "utf8",
+      ),
+      epubBytes,
+      Buffer.from(
+        `\r\n--${boundary}\r\nContent-Disposition: form-data; name="cover"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n`,
+        "utf8",
+      ),
+      pngCover,
+      Buffer.from(`\r\n--${boundary}--\r\n`, "utf8"),
+    ]);
+
+    const uploadRes = await app.inject({
+      method: "POST",
+      url: "/api/books",
+      headers: {
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+        cookie: cookieA,
+      },
+      payload,
+    });
+    expect(uploadRes.statusCode).toBe(201);
+    const created = uploadRes.json() as {
+      id: string;
+      hasCover?: boolean;
+      totalPages: number | null;
+    };
+    expect(created.hasCover).toBe(true);
+    expect(created.totalPages).toBe(240);
+
+    // Owner gets cover with private cache header
+    const coverRes = await app.inject({
+      method: "GET",
+      url: `/api/books/${created.id}/cover`,
+      headers: { cookie: cookieA },
+    });
+    expect(coverRes.statusCode).toBe(200);
+    expect(coverRes.headers["content-type"]).toBe("image/png");
+    expect(coverRes.headers["cache-control"]).toContain("private");
+    expect(coverRes.rawPayload.equals(pngCover)).toBe(true);
+
+    // Tenant B cannot access User A's cover
+    const idorRes = await app.inject({
+      method: "GET",
+      url: `/api/books/${created.id}/cover`,
+      headers: { cookie: cookieB },
+    });
+    expect(idorRes.statusCode).toBe(404);
+
+    // Book without cover returns 404 on /cover
+    const noCoverMp = buildMultipart("plain.pdf", pdfBytes, { title: "No Cover" });
+    const noCoverUpload = await app.inject({
+      method: "POST",
+      url: "/api/books",
+      headers: { ...noCoverMp.headers, cookie: cookieA },
+      payload: noCoverMp.payload,
+    });
+    const noCoverBook = noCoverUpload.json() as { id: string };
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: `/api/books/${noCoverBook.id}/cover`,
+          headers: { cookie: cookieA },
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    // Deleting book cleans up both book file and cover from storage
+    expect(storage.size()).toBe(3); // 2 books + 1 cover
+    const delRes = await app.inject({
+      method: "DELETE",
+      url: `/api/books/${created.id}`,
+      headers: { cookie: cookieA },
+    });
+    expect(delRes.statusCode).toBe(204);
+    expect(storage.size()).toBe(1); // only noCoverBook remains
+  });
 });

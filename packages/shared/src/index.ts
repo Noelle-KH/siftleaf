@@ -66,15 +66,19 @@ export { ReadingIdleTimer, type ReadingIdleTimerOptions } from "./reading/idle-t
 
 export {
   denormalizeCropRect,
+  estimateReadingMinutes,
   findTextQuoteMatch,
   getVirtualizedPageWindow,
   normalizeCropRect,
+  projectHighlightsOntoRuns,
   searchBookChapters,
   type BookChapterContent,
   type ChapterBlock,
   type ChapterSearchHit,
+  type HighlightedInlineRun,
   type InlineTextRun,
   type Rect2D,
+  type TextHighlightAnchor,
   type TextMatchRange,
   type TextQuoteSelector,
 } from "./reading/anchors.js";

@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { describe, expect, it, vi } from "vitest";
-import { parseEpubToChapters, revokeEpubObjectUrls } from "./epubParser";
+import { extractEpubMetadata, parseEpubToChapters, revokeEpubObjectUrls } from "./epubParser";
 
 describe("parseEpubToChapters", () => {
   it("extracts ordered spine chapters and titles from a valid EPUB archive", async () => {
@@ -411,5 +411,106 @@ describe("parseEpubToChapters", () => {
     expect(chapters[1]).toMatchObject({ title: "", inToc: false });
     expect(chapters[2]).toMatchObject({ title: "第一冊 導讀", inToc: true, tocLevel: 0 });
     expect(chapters[3]).toMatchObject({ title: "１ 達摩克里斯", inToc: true, tocLevel: 1 });
+  });
+
+  it("extracts table blocks and footnote definitions/references without duplicating cell paragraphs", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?><package><manifest>
+        <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+      </manifest><spine>
+        <itemref idref="c1"/>
+      </spine></package>`,
+    );
+    zip.file(
+      "OEBPS/ch1.xhtml",
+      `<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+        <h1>Tables &amp; Notes</h1>
+        <p>Fragile systems break<a epub:type="noteref" href="#fn1">1</a> under stress.</p>
+        <table>
+          <thead><tr><th>Type</th><th>Response</th></tr></thead>
+          <tbody><tr><td><p>Antifragile</p></td><td>Gains from disorder</td></tr></tbody>
+        </table>
+        <aside id="fn1" epub:type="footnote"><p>See Nassim Taleb, Chapter 1.</p></aside>
+      </body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters).toHaveLength(1);
+    const ch = chapters[0]!;
+    expect(ch.footnotes).toEqual({ fn1: "See Nassim Taleb, Chapter 1." });
+    expect(ch.blocks).toEqual([
+      {
+        type: "paragraph",
+        text: "Fragile systems break1 under stress.",
+        runs: [
+          { text: "Fragile systems break" },
+          { text: "1", footnoteId: "fn1" },
+          { text: " under stress." },
+        ],
+      },
+      {
+        type: "table",
+        headers: ["Type", "Response"],
+        rows: [["Antifragile", "Gains from disorder"]],
+      },
+    ]);
+    expect(ch.text).toContain("Type");
+    expect(ch.text).toContain("Gains from disorder");
+  });
+
+  it("extracts EPUB 3 and EPUB 2 metadata (title, author, cover Blob)", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    // EPUB 3 properties="cover-image"
+    const zip3 = new JSZip();
+    zip3.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip3.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <metadata><dc:title>反脆弱</dc:title><dc:creator>Nassim Taleb</dc:creator></metadata>
+        <manifest><item id="cov" href="images/cover.png" media-type="image/png" properties="cover-image"/></manifest>
+        <spine/>
+      </package>`,
+    );
+    zip3.file("OEBPS/images/cover.png", pngBytes);
+
+    const meta3 = await extractEpubMetadata(await zip3.generateAsync({ type: "arraybuffer" }));
+    expect(meta3.title).toBe("反脆弱");
+    expect(meta3.author).toBe("Nassim Taleb");
+    expect(meta3.coverBlob).toBeInstanceOf(Blob);
+    expect(meta3.coverBlob?.type).toBe("image/png");
+
+    // EPUB 2 <meta name="cover" content="cover-id"/>
+    const zip2 = new JSZip();
+    zip2.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`,
+    );
+    zip2.file(
+      "content.opf",
+      `<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <metadata><dc:title>Deep Work</dc:title><dc:creator>Cal Newport</dc:creator><meta name="cover" content="cover-img"/></metadata>
+        <manifest><item id="cover-img" href="cover.jpg" media-type="image/jpeg"/></manifest>
+        <spine/>
+      </package>`,
+    );
+    zip2.file("cover.jpg", new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+
+    const meta2 = await extractEpubMetadata(await zip2.generateAsync({ type: "arraybuffer" }));
+    expect(meta2.title).toBe("Deep Work");
+    expect(meta2.author).toBe("Cal Newport");
+    expect(meta2.coverBlob?.type).toBe("image/jpeg");
   });
 });

@@ -50,6 +50,7 @@ export class BookService {
       tags: tagNames,
       fileSizeBytes: row.fileSizeBytes,
       totalPages: row.totalPages,
+      hasCover: Boolean(row.coverKey),
       progressPercent: row.progressPercent,
       lastLocation: row.lastLocation,
       summaryMarkdown: row.summaryMarkdown,
@@ -67,6 +68,8 @@ export class BookService {
       content: Buffer;
       area?: string | null;
       tags?: string[];
+      totalPages?: number | null;
+      cover?: { content: Buffer; contentType: string } | null;
     },
   ): Promise<Book> {
     const id = randomUUID();
@@ -77,7 +80,25 @@ export class BookService {
 
     await this.storage.put(storageKey, params.content, contentType);
 
+    let coverKey: string | null = null;
+    if (params.cover && params.cover.content.length > 0) {
+      const covExt =
+        params.cover.contentType === "image/png"
+          ? "png"
+          : params.cover.contentType === "image/webp"
+            ? "webp"
+            : "jpg";
+      coverKey = `users/${userId}/covers/${id}.${covExt}`;
+      await this.storage.put(coverKey, params.cover.content, params.cover.contentType);
+    }
+
     const cleanedArea = params.area?.trim() ? params.area.trim() : null;
+    const totalPages =
+      typeof params.totalPages === "number" &&
+      Number.isInteger(params.totalPages) &&
+      params.totalPages > 0
+        ? params.totalPages
+        : null;
 
     await this.db.insert(books).values({
       id,
@@ -88,9 +109,9 @@ export class BookService {
       status: "inbox",
       area: cleanedArea,
       storageKey,
-      coverKey: null,
+      coverKey,
       fileSizeBytes: params.content.length,
-      totalPages: null,
+      totalPages,
       progressPercent: 0,
       lastLocation: null,
       summaryMarkdown: null,
@@ -160,6 +181,16 @@ export class BookService {
       .where(and(eq(books.userId, userId), eq(books.id, bookId)))
       .limit(1);
     return rows[0] ?? null;
+  }
+
+  async getBookCoverRecord(userId: string, bookId: string): Promise<{ coverKey: string } | null> {
+    const rows = await this.db
+      .select({ coverKey: books.coverKey })
+      .from(books)
+      .where(and(eq(books.userId, userId), eq(books.id, bookId)))
+      .limit(1);
+    const coverKey = rows[0]?.coverKey;
+    return coverKey ? { coverKey } : null;
   }
 
   async updateBook(userId: string, bookId: string, input: UpdateBookInput): Promise<Book | null> {

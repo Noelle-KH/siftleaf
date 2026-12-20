@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { BOOK_STATUSES, type Book, type BookFormat, type BookStatus } from "@siftleaf/shared";
+import { apiUrl } from "../../lib/api";
 
 export interface BookMetadataPatch {
   title: string;
@@ -60,6 +61,7 @@ export function LibraryView({
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("recent");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -191,6 +193,34 @@ export function LibraryView({
             <option value="title">書名 A→Z</option>
           </select>
 
+          <div
+            className="inline-flex border overflow-hidden"
+            style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
+            role="group"
+            aria-label="書庫檢視切換"
+          >
+            {(
+              [
+                ["list", "清單"],
+                ["grid", "書架"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={viewMode === mode}
+                onClick={() => setViewMode(mode)}
+                className="px-2.5 py-1.5 text-xs cursor-pointer"
+                style={{
+                  backgroundColor: viewMode === mode ? "var(--accent-subtle)" : "var(--bg-subtle)",
+                  color: viewMode === mode ? "var(--accent-primary)" : "var(--text-secondary)",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <input
             type="search"
             aria-label="搜尋書庫"
@@ -281,6 +311,77 @@ export function LibraryView({
             </button>
           )}
         </div>
+      ) : viewMode === "grid" ? (
+        <ul
+          data-testid="library-grid"
+          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"
+        >
+          {filtered.map((book) => {
+            const pct = Math.max(0, Math.min(100, Math.round(book.progressPercent)));
+            return (
+              <li
+                key={book.id}
+                className="border overflow-hidden flex flex-col justify-between"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                  borderRadius: "var(--radius-md)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenBook(book.id)}
+                  className="text-left flex-1 flex flex-col cursor-pointer"
+                >
+                  <div
+                    className="aspect-[3/4] w-full flex items-center justify-center overflow-hidden border-b"
+                    style={{
+                      backgroundColor: "var(--bg-subtle)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    {book.hasCover ? (
+                      <img
+                        src={apiUrl(`/api/books/${book.id}/cover`)}
+                        alt={`${book.title} 封面`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="p-3 text-center space-y-1">
+                        <span
+                          className="text-[10px] font-semibold uppercase"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {book.format}
+                        </span>
+                        <p
+                          className="text-xs font-medium line-clamp-3"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          {book.title}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-3 space-y-1">
+                    <div
+                      className="text-xs font-semibold line-clamp-2"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {book.title}
+                    </div>
+                    <div
+                      className="text-[11px] truncate"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {book.author || "Unknown"} · {pct}%
+                    </div>
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <ul className="space-y-2.5">
           {filtered.map((book) => {
@@ -301,79 +402,92 @@ export function LibraryView({
                   <button
                     type="button"
                     onClick={() => onOpenBook(book.id)}
-                    className="text-left flex-1 min-w-[200px] cursor-pointer space-y-1.5"
+                    className="text-left flex-1 min-w-[200px] cursor-pointer flex items-center gap-3"
                   >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className="text-sm font-semibold truncate"
-                        style={{ color: "var(--text-primary)" }}
-                      >
-                        {book.title}
-                      </span>
-                      <span
-                        className="px-1.5 py-0.5 text-[10px] font-semibold uppercase border shrink-0"
+                    {book.hasCover && (
+                      <img
+                        src={apiUrl(`/api/books/${book.id}/cover`)}
+                        alt={`${book.title} 封面`}
+                        className="w-10 h-14 object-cover shrink-0 border"
                         style={{
                           borderRadius: "var(--radius-sm)",
-                          backgroundColor: "var(--bg-subtle)",
                           borderColor: "var(--border-subtle)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {book.format.toUpperCase()}
-                      </span>
-                      {book.area && (
-                        <span
-                          className="px-1.5 py-0.5 text-[10px] border shrink-0"
-                          style={{
-                            borderRadius: "var(--radius-sm)",
-                            backgroundColor: "var(--accent-subtle)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--accent-primary)",
-                          }}
-                        >
-                          {book.area}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                      {book.author || "Unknown"} · {pct}%
-                    </div>
-                    {book.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {book.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="px-1.5 py-0.5 text-[10px]"
-                            style={{
-                              borderRadius: "9999px",
-                              backgroundColor: "var(--bg-subtle)",
-                              color: "var(--text-muted)",
-                            }}
-                          >
-                            #{tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <div
-                      role="progressbar"
-                      aria-label={`${book.title} 閱讀進度`}
-                      aria-valuenow={pct}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      className="h-1.5 w-full max-w-xs overflow-hidden"
-                      style={{
-                        backgroundColor: "var(--bg-subtle)",
-                        borderRadius: "9999px",
-                      }}
-                    >
-                      <div
-                        className="h-full transition-all"
-                        style={{
-                          width: `${pct}%`,
-                          backgroundColor: "var(--accent-primary)",
                         }}
                       />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="text-sm font-semibold truncate"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {book.title}
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 text-[10px] font-semibold uppercase border shrink-0"
+                          style={{
+                            borderRadius: "var(--radius-sm)",
+                            backgroundColor: "var(--bg-subtle)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {book.format.toUpperCase()}
+                        </span>
+                        {book.area && (
+                          <span
+                            className="px-1.5 py-0.5 text-[10px] border shrink-0"
+                            style={{
+                              borderRadius: "var(--radius-sm)",
+                              backgroundColor: "var(--accent-subtle)",
+                              borderColor: "var(--border-subtle)",
+                              color: "var(--accent-primary)",
+                            }}
+                          >
+                            {book.area}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                        {book.author || "Unknown"} · {pct}%
+                      </div>
+                      {book.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {book.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.5 text-[10px]"
+                              style={{
+                                borderRadius: "9999px",
+                                backgroundColor: "var(--bg-subtle)",
+                                color: "var(--text-muted)",
+                              }}
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <div
+                        role="progressbar"
+                        aria-label={`${book.title} 閱讀進度`}
+                        aria-valuenow={pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        className="h-1.5 w-full max-w-xs overflow-hidden"
+                        style={{
+                          backgroundColor: "var(--bg-subtle)",
+                          borderRadius: "9999px",
+                        }}
+                      >
+                        <div
+                          className="h-full transition-all"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: "var(--accent-primary)",
+                          }}
+                        />
+                      </div>
                     </div>
                   </button>
 

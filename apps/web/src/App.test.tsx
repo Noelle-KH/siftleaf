@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import JSZip from "jszip";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { bookCache } from "./lib/bookCache";
 
 const TEST_USER = {
   id: "u1",
@@ -12,8 +13,9 @@ const TEST_USER = {
 };
 
 describe("App workbench", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     window.history.replaceState(null, "", "/");
+    await bookCache.clear();
   });
   it("renders LoginView when unauthenticated", () => {
     render(<App initialUser={null} skipInitialFetch />);
@@ -206,16 +208,20 @@ describe("App workbench", () => {
     });
 
     await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([u, opts]) =>
-            String(u).endsWith("/api/books/b1/progress") &&
-            (opts as RequestInit | undefined)?.method === "PUT",
-        ),
-      ).toBe(true);
+      expect(screen.getByTestId("reader-progress-bar")).toHaveAttribute("aria-valuenow", "100");
     });
 
     expect(fileFetchCount).toBe(1);
+
+    // Return to library and reopen the same book -> should hit local cache without re-fetching
+    fireEvent.click(screen.getByRole("button", { name: "書庫" }));
+    const reopenBtn = await screen.findByRole("button", { name: /Antifragile/i });
+    fireEvent.click(reopenBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId("active-chapter")).toHaveTextContent("Ch 2");
+    });
+    expect(fileFetchCount).toBe(1);
+
     vi.unstubAllGlobals();
   });
 });

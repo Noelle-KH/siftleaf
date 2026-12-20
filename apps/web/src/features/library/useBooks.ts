@@ -18,6 +18,8 @@ export function useBooks(onStatusMessage: (msg: string) => void) {
       author: string;
       area?: string;
       tags?: string[];
+      cover?: Blob;
+      totalPages?: number;
     }): Promise<string | void> => {
       const formData = new FormData();
       formData.append("file", payload.file);
@@ -26,6 +28,12 @@ export function useBooks(onStatusMessage: (msg: string) => void) {
       if (payload.area) formData.append("area", payload.area);
       if (payload.tags && payload.tags.length > 0) {
         formData.append("tags", JSON.stringify(payload.tags));
+      }
+      if (payload.cover) {
+        formData.append("cover", payload.cover, "cover.png");
+      }
+      if (typeof payload.totalPages === "number" && payload.totalPages > 0) {
+        formData.append("totalPages", String(payload.totalPages));
       }
 
       const res = await fetch(apiUrl("/api/books"), {

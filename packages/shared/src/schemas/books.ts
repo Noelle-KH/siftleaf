@@ -18,6 +18,7 @@ export const BookSchema = z.object({
   tags: z.array(z.string()),
   fileSizeBytes: z.number().int().nonnegative(),
   totalPages: z.number().int().nonnegative().nullable(),
+  hasCover: z.boolean().optional(),
   progressPercent: z.number().min(0).max(100),
   lastLocation: z.string().nullable(),
   summaryMarkdown: z.string().nullable(),

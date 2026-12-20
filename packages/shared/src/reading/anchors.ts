@@ -59,6 +59,118 @@ export interface InlineTextRun {
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
+  footnoteId?: string;
+}
+
+export interface TextHighlightAnchor<T = string> {
+  id: T;
+  quote: string;
+  prefix?: string | null;
+  suffix?: string | null;
+}
+
+export interface HighlightedInlineRun<T = string> extends InlineTextRun {
+  highlightId?: T;
+}
+
+function matchesAnchorContext(
+  fullText: string,
+  match: TextMatchRange,
+  prefix: string,
+  suffix: string,
+): boolean {
+  if (!prefix && !suffix) return true;
+  if (prefix) {
+    const tailLen = Math.min(prefix.length, 8);
+    const expectedTail = prefix.slice(-tailLen);
+    const actualBefore = fullText.slice(Math.max(0, match.start - tailLen), match.start);
+    if (actualBefore === expectedTail) return true;
+  }
+  if (suffix) {
+    const headLen = Math.min(suffix.length, 8);
+    const expectedHead = suffix.slice(0, headLen);
+    const actualAfter = fullText.slice(match.end, match.end + headLen);
+    if (actualAfter === expectedHead) return true;
+  }
+  return false;
+}
+
+/**
+ * Projects text-quote highlight anchors onto styled inline runs without breaking formatting.
+ */
+export function projectHighlightsOntoRuns<T = string>(
+  runs: readonly InlineTextRun[],
+  highlights: readonly TextHighlightAnchor<T>[],
+): HighlightedInlineRun<T>[] {
+  const fullText = runs.map((r) => r.text).join("");
+  if (!fullText || highlights.length === 0) {
+    return runs.map((r) => ({ ...r }));
+  }
+
+  const spans: Array<{ start: number; end: number; highlightId: T }> = [];
+  for (const hl of highlights) {
+    if (!hl.quote) continue;
+    const prefix = hl.prefix ?? "";
+    const suffix = hl.suffix ?? "";
+    const match = findTextQuoteMatch(fullText, {
+      quote: hl.quote,
+      prefix: prefix || undefined,
+      suffix: suffix || undefined,
+    });
+    if (!match) continue;
+    if (!matchesAnchorContext(fullText, match, prefix, suffix)) continue;
+    const overlaps = spans.some((s) => match.start < s.end && match.end > s.start);
+    if (overlaps) continue;
+    spans.push({ start: match.start, end: match.end, highlightId: hl.id });
+  }
+
+  if (spans.length === 0) {
+    return runs.map((r) => ({ ...r }));
+  }
+
+  spans.sort((a, b) => a.start - b.start);
+
+  const output: HighlightedInlineRun<T>[] = [];
+  let cursor = 0;
+
+  for (const run of runs) {
+    const runStart = cursor;
+    const runEnd = runStart + run.text.length;
+    cursor = runEnd;
+    if (!run.text) continue;
+
+    let pos = runStart;
+    for (const span of spans) {
+      if (span.end <= pos) continue;
+      if (span.start >= runEnd) break;
+
+      const sliceStart = Math.max(pos, span.start);
+      const sliceEnd = Math.min(runEnd, span.end);
+      if (sliceStart > pos) {
+        output.push({
+          ...run,
+          text: run.text.slice(pos - runStart, sliceStart - runStart),
+        });
+      }
+      if (sliceEnd > sliceStart) {
+        output.push({
+          ...run,
+          text: run.text.slice(sliceStart - runStart, sliceEnd - runStart),
+          highlightId: span.highlightId,
+        });
+      }
+      pos = sliceEnd;
+    }
+
+    if (pos < runEnd) {
+      output.push({
+        ...run,
+        text: run.text.slice(pos - runStart),
+      });
+    }
+  }
+
+  return output;
 }
 
 export type ChapterBlock =
@@ -66,15 +178,33 @@ export type ChapterBlock =
   | { type: "paragraph"; text: string; runs?: readonly InlineTextRun[] }
   | { type: "blockquote"; text: string; runs?: readonly InlineTextRun[] }
   | { type: "list"; ordered: boolean; items: string[] }
-  | { type: "image"; src: string; alt?: string };
+  | { type: "image"; src: string; alt?: string }
+  | { type: "table"; headers: string[]; rows: string[][] };
 
 export interface BookChapterContent {
   id: string;
   title: string;
   text: string;
   blocks?: readonly ChapterBlock[];
+  footnotes?: Record<string, string>;
   inToc?: boolean;
   tocLevel?: number;
+}
+
+/**
+ * Estimates reading time in minutes (~350 CJK chars/min, ~220 Latin words/min).
+ */
+export function estimateReadingMinutes(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  const cjkCount = (trimmed.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length;
+  const nonCjk = trimmed.replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ");
+  const wordCount = nonCjk
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter(Boolean).length;
+  const rawMinutes = cjkCount / 350 + wordCount / 220;
+  return Math.max(1, Math.round(rawMinutes));
 }
 
 export interface ChapterSearchHit {

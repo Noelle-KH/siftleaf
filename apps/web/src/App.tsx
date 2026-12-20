@@ -42,6 +42,7 @@ import { PreferencesPanel } from "./features/settings/PreferencesPanel";
 import { TaxonomySettingsPanel } from "./features/settings/TaxonomySettingsPanel";
 import { StatsDashboard } from "./features/stats/StatsDashboard";
 import { API_BASE_URL, apiUrl } from "./lib/api";
+import { bookCache } from "./lib/bookCache";
 import { useAppRoute, type AppTab } from "./lib/router";
 
 const DEMO_CHAPTERS: BookChapterContent[] = [
@@ -110,7 +111,11 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [pdfTextViewActive, setPdfTextViewActive] = useState(false);
   const [pdfConvertingText, setPdfConvertingText] = useState(false);
   const [pdfJumpPage, setPdfJumpPage] = useState<number | undefined>(undefined);
-  const [chapterJump, setChapterJump] = useState<{ id: string; seq: number } | null>(null);
+  const [chapterJump, setChapterJump] = useState<{
+    id: string;
+    annotationId?: string;
+    seq: number;
+  } | null>(null);
   const [noteColorFilter, setNoteColorFilter] = useState<HighlightColorKey | "all">("all");
   const [stats, setStats] = useState<ReadingStats>(EMPTY_STATS);
   const [aiUsage, setAiUsage] = useState<AiUsageStats | null>(null);
@@ -206,6 +211,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     return () => window.clearTimeout(timer);
   }, [statusMessage]);
 
+  const initialRouteBookIdRef = useRef(route.bookId);
+
   const loadWorkspaceData = useCallback(async () => {
     const [prefsRes, booksRes, statsRes, aiUsageRes, aiRes, templatesRes] = await Promise.all([
       fetch(apiUrl("/api/preferences"), { credentials: "include" }),
@@ -228,12 +235,12 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     if (booksRes.ok) {
       const list = (await booksRes.json()) as Book[];
       setBooks(list);
-      const urlBookId = route.bookId;
+      const urlBookId = initialRouteBookIdRef.current;
       if (urlBookId && list.some((b) => b.id === urlBookId)) {
         setSelectedBookId(urlBookId);
         void loadAnnotations(urlBookId);
-      } else if (list[0] && !selectedBookId) {
-        setSelectedBookId(list[0].id);
+      } else if (list[0]) {
+        setSelectedBookId((prev) => prev ?? list[0]!.id);
       }
     }
     if (statsRes.ok) {
@@ -257,8 +264,6 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   }, [
     applyLoadedAiConfig,
     loadAnnotations,
-    route.bookId,
-    selectedBookId,
     setAccent,
     setBooks,
     setFontFamily,
@@ -298,6 +303,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   );
   const activeBookId = activeBook?.id ?? null;
   const activeBookFormat = activeBook?.format ?? null;
+  const activeBookFileSize = activeBook?.fileSizeBytes ?? 0;
 
   // Automatic active reading session tracker (flushes every 15s and on leaving reader)
   const flushReadingSession = useCallback(async (bookId: string) => {
@@ -352,7 +358,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     };
   }, [skipInitialFetch, activeTab, selectedBookId, flushReadingSession]);
 
-  // Parse uploaded EPUB chapters and revoke Blob URLs cleanly on switch/unmount
+  // Parse uploaded EPUB chapters (with local LRU cache) and revoke Blob URLs cleanly on switch/unmount
   useEffect(() => {
     if (skipInitialFetch || !activeBookId || activeBookFormat !== "epub") {
       setEpubChapters(null);
@@ -363,11 +369,17 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     let loadedChapters: BookChapterContent[] | null = null;
     (async () => {
       try {
-        const res = await fetch(apiUrl(`/api/books/${activeBookId}/file`), {
-          credentials: "include",
-        });
-        if (!res.ok || cancelled) return;
-        const parsed = await parseEpubToChapters(await res.arrayBuffer());
+        let epubBuffer = await bookCache.get(activeBookId, activeBookFileSize);
+        if (!epubBuffer) {
+          const res = await fetch(apiUrl(`/api/books/${activeBookId}/file`), {
+            credentials: "include",
+          });
+          if (!res.ok || cancelled) return;
+          epubBuffer = await res.arrayBuffer();
+          void bookCache.put(activeBookId, activeBookFileSize || epubBuffer.byteLength, epubBuffer);
+        }
+        if (cancelled) return;
+        const parsed = await parseEpubToChapters(epubBuffer);
         if (cancelled) {
           revokeEpubObjectUrls(parsed);
           return;
@@ -384,7 +396,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       cancelled = true;
       revokeEpubObjectUrls(loadedChapters);
     };
-  }, [activeBookId, activeBookFormat, skipInitialFetch]);
+  }, [activeBookId, activeBookFormat, activeBookFileSize, skipInitialFetch]);
 
   const handleUploadBook = async (payload: {
     file: File;
@@ -392,6 +404,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     author: string;
     area?: string;
     tags?: string[];
+    cover?: Blob;
+    totalPages?: number;
   }) => {
     const createdId = await uploadBook(payload);
     if (createdId) setSelectedBookId(createdId);
@@ -419,9 +433,12 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleDeleteBook = async (bookId: string) => {
     const ok = await deleteBook(bookId);
-    if (ok && selectedBookId === bookId) {
-      setSelectedBookId(null);
-      setAnnotations([]);
+    if (ok) {
+      void bookCache.deleteByBookId(bookId);
+      if (selectedBookId === bookId) {
+        setSelectedBookId(null);
+        setAnnotations([]);
+      }
     }
   };
 
@@ -603,16 +620,24 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
   };
 
-  const handleJumpToAnnotation = (location: string) => {
+  const handleJumpToAnnotation = (location: string, annotationId?: string) => {
     const chMatch = location.match(/^chapter:([^@]+)/);
     if (chMatch?.[1]) {
-      setChapterJump((prev) => ({ id: chMatch[1]!, seq: (prev?.seq ?? 0) + 1 }));
+      setChapterJump((prev) => ({
+        id: chMatch[1]!,
+        ...(annotationId ? { annotationId } : {}),
+        seq: (prev?.seq ?? 0) + 1,
+      }));
       return;
     }
     const pageNum = parsePdfPageFromLocation(location);
     if (activeBook?.format === "pdf") {
       if (pdfTextViewActive) {
-        setChapterJump((prev) => ({ id: `pdf-text-${pageNum}`, seq: (prev?.seq ?? 0) + 1 }));
+        setChapterJump((prev) => ({
+          id: `pdf-text-${pageNum}`,
+          ...(annotationId ? { annotationId } : {}),
+          seq: (prev?.seq ?? 0) + 1,
+        }));
       } else {
         setPdfJumpPage(pageNum);
       }
@@ -826,6 +851,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           progressPercent={activeBook?.progressPercent}
           appearance={{
             theme: preferences.theme,
+            accentColor: preferences.accentColor,
             fontFamily: preferences.fontFamily,
             fontSize: preferences.fontSize,
             lineHeight: preferences.lineHeight,
@@ -839,6 +865,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
               id: a.id,
               colorKey: a.colorKey,
               textQuote: a.textQuote!,
+              textPrefix: a.textPrefix ?? null,
+              textSuffix: a.textSuffix ?? null,
               noteMarkdown: a.noteMarkdown,
             }))}
           pdfTextViewActive={pdfTextViewActive}
@@ -974,7 +1002,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                       palette={preferences.highlightPalette}
                       onUpdate={(id, patch) => void updateAnnotation(id, patch)}
                       onDelete={(id) => void deleteAnnotation(id)}
-                      onJumpToLocation={handleJumpToAnnotation}
+                      onJumpToLocation={(loc, annId) => handleJumpToAnnotation(loc, annId)}
                       onOcrAnnotation={(id) => void handleOcrAnnotation(id)}
                     />
                   ))

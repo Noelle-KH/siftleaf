@@ -182,4 +182,23 @@ describe("LibraryView", () => {
       tags: ["quant", "strategy"],
     });
   });
+
+  it("renders book cover thumbnail when hasCover is true and toggles between list and bookshelf grid view", () => {
+    const booksWithCover = [
+      { ...SAMPLE_BOOKS[0]!, hasCover: true },
+      { ...SAMPLE_BOOKS[1]!, status: "inbox" as const, hasCover: false },
+    ];
+
+    render(<LibraryView books={booksWithCover} onOpenBook={vi.fn()} onChangeStatus={vi.fn()} />);
+
+    const coverImg = screen.getByRole("img", { name: "Quantitative Trading 封面" });
+    expect(coverImg).toHaveAttribute("src", expect.stringContaining("/api/books/b1/cover"));
+
+    fireEvent.click(screen.getByRole("button", { name: "書架" }));
+    expect(screen.getByTestId("library-grid")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Quantitative Trading 封面" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "清單" }));
+    expect(screen.queryByTestId("library-grid")).not.toBeInTheDocument();
+  });
 });

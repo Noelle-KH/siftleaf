@@ -53,7 +53,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   await app.register(multipart, {
     limits: {
       fileSize: MAX_BOOK_FILE_SIZE_BYTES + 1024 * 1024, // allow handler to return clean 413
-      files: 1,
+      files: 2,
     },
   });
 

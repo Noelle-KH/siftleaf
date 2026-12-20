@@ -29,9 +29,9 @@ describe("NoteItemCard", () => {
       />,
     );
 
-    // Clicking jump button navigates to real annotation location
+    // Clicking jump button navigates to real annotation location + id
     fireEvent.click(screen.getByRole("button", { name: /跳轉原文/ }));
-    expect(onJump).toHaveBeenCalledWith("chapter:ch2");
+    expect(onJump).toHaveBeenCalledWith("chapter:ch2", "ann-1");
 
     // Inline edit note text and switch color to green
     fireEvent.click(screen.getByRole("button", { name: "編輯筆記 ann-1" }));

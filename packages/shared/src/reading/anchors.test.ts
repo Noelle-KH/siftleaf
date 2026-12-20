@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   denormalizeCropRect,
+  estimateReadingMinutes,
   findTextQuoteMatch,
   getVirtualizedPageWindow,
   normalizeCropRect,
+  projectHighlightsOntoRuns,
   searchBookChapters,
 } from "./anchors.js";
 
@@ -84,5 +86,78 @@ describe("M3 EPUB/PDF reading helpers", () => {
     expect(getVirtualizedPageWindow(5, 50)).toEqual([4, 5, 6]);
     expect(getVirtualizedPageWindow(50, 50)).toEqual([49, 50]);
     expect(getVirtualizedPageWindow(1, 0)).toEqual([]);
+  });
+
+  it("projects highlights across inline runs while preserving formatting and prefix/suffix disambiguation", () => {
+    const runs = [
+      { text: "Use " },
+      { text: "bold", bold: true },
+      { text: " and " },
+      { text: "italic", italic: true },
+      { text: " safely." },
+    ];
+    const crossRun = projectHighlightsOntoRuns(runs, [
+      { id: "h1", quote: "bold and italic", prefix: "Use ", suffix: " safely." },
+    ]);
+    expect(crossRun).toEqual([
+      { text: "Use " },
+      { text: "bold", bold: true, highlightId: "h1" },
+      { text: " and ", highlightId: "h1" },
+      { text: "italic", italic: true, highlightId: "h1" },
+      { text: " safely." },
+    ]);
+
+    // Disambiguates duplicate quote within the same paragraph
+    const dup = projectHighlightsOntoRuns(
+      [{ text: "Manage risk first, never ignore risk later." }],
+      [{ id: "h2", quote: "risk", prefix: "never ignore ", suffix: " later." }],
+    );
+    expect(dup).toEqual([
+      { text: "Manage risk first, never ignore " },
+      { text: "risk", highlightId: "h2" },
+      { text: " later." },
+    ]);
+
+    // Prevents cross-paragraph false positives when prefix/suffix do not match
+    const otherPara = projectHighlightsOntoRuns(
+      [{ text: "Always manage risk carefully." }],
+      [{ id: "h3", quote: "risk", prefix: "Never ignore ", suffix: " when trading." }],
+    );
+    expect(otherPara).toEqual([{ text: "Always manage risk carefully." }]);
+
+    // Legacy highlight without prefix/suffix still matches
+    const legacy = projectHighlightsOntoRuns(
+      [{ text: "Simple quote here." }],
+      [{ id: "h4", quote: "quote" }],
+    );
+    expect(legacy).toEqual([
+      { text: "Simple " },
+      { text: "quote", highlightId: "h4" },
+      { text: " here." },
+    ]);
+
+    // Multiple non-overlapping highlights in one paragraph
+    const multi = projectHighlightsOntoRuns(
+      [{ text: "Alpha beta gamma delta." }],
+      [
+        { id: "h5", quote: "Alpha" },
+        { id: "h6", quote: "gamma" },
+      ],
+    );
+    expect(multi).toEqual([
+      { text: "Alpha", highlightId: "h5" },
+      { text: " beta " },
+      { text: "gamma", highlightId: "h6" },
+      { text: " delta." },
+    ]);
+  });
+
+  it("estimates reading minutes for empty, short, CJK, English, and mixed text", () => {
+    expect(estimateReadingMinutes("")).toBe(0);
+    expect(estimateReadingMinutes("   \n\t ")).toBe(0);
+    expect(estimateReadingMinutes("Short note.")).toBe(1);
+    expect(estimateReadingMinutes("中".repeat(700))).toBe(2);
+    expect(estimateReadingMinutes("word ".repeat(440))).toBe(2);
+    expect(estimateReadingMinutes(`${"中".repeat(350)} ${"word ".repeat(220)}`)).toBe(2);
   });
 });

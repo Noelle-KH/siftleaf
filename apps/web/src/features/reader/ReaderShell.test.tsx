@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ReaderShell } from "./ReaderShell";
 
@@ -516,5 +516,249 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     // Clicking nested TOC item jumps to that chapter
     fireEvent.click(tocButtons[1]!);
     expect(screen.getByTestId("active-chapter")).toHaveTextContent("１ 達摩克里斯");
+  });
+
+  it("highlights across inline formatting runs, disambiguates paragraphs via prefix/suffix, and captures context on selection", () => {
+    const onCreateHighlight = vi.fn();
+
+    render(
+      <ReaderShell
+        title="Anchor Precision"
+        format="epub"
+        chapters={[
+          {
+            id: "ch1",
+            title: "Precision",
+            text: "Use bold and code here.\n\nAlways manage risk carefully.\n\nNever ignore risk when trading.",
+            blocks: [
+              {
+                type: "paragraph",
+                text: "Use bold and code here.",
+                runs: [
+                  { text: "Use " },
+                  { text: "bold", bold: true },
+                  { text: " and " },
+                  { text: "code", code: true },
+                  { text: " here." },
+                ],
+              },
+              { type: "paragraph", text: "Always manage risk carefully." },
+              { type: "paragraph", text: "Never ignore risk when trading." },
+            ],
+          },
+        ]}
+        highlights={[
+          {
+            id: "hl-cross",
+            colorKey: "yellow",
+            textQuote: "bold and code",
+            textPrefix: "Use ",
+            textSuffix: " here.",
+          },
+          {
+            id: "hl-p2",
+            colorKey: "blue",
+            textQuote: "risk",
+            textPrefix: "Never ignore ",
+            textSuffix: " when trading.",
+          },
+        ]}
+        onCreateHighlight={onCreateHighlight}
+      />,
+    );
+
+    // Cross-run highlight preserves <strong> and <code> while wrapping each matched piece in <mark>
+    const crossMarks = Array.from(document.querySelectorAll("mark[data-annotation-id='hl-cross']"));
+    expect(crossMarks.map((m) => m.textContent).join("")).toBe("bold and code");
+    expect(document.querySelector("strong")?.textContent).toBe("bold");
+    expect(document.querySelector("code")?.textContent).toBe("code");
+
+    // Prefix/suffix disambiguation highlights ONLY the second "risk" paragraph
+    const p2Marks = Array.from(document.querySelectorAll("mark[data-annotation-id='hl-p2']"));
+    expect(p2Marks).toHaveLength(1);
+    expect(p2Marks[0]?.closest("p")?.textContent).toBe("Never ignore risk when trading.");
+
+    // Real DOM Range selection captures textPrefix and textSuffix
+    const targetPara = Array.from(document.querySelectorAll("p")).find((p) =>
+      p.textContent?.includes("Always manage risk carefully."),
+    )!;
+    const textNode = targetPara.firstChild?.firstChild ?? targetPara.firstChild!;
+    const range = document.createRange();
+    const startIdx = (textNode.textContent ?? "").indexOf("risk");
+    range.setStart(textNode, startIdx);
+    range.setEnd(textNode, startIdx + 4);
+
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      toString: () => "risk",
+      rangeCount: 1,
+      getRangeAt: () => range,
+      removeAllRanges: vi.fn(),
+    } as unknown as Selection);
+
+    fireEvent.mouseUp(screen.getByTestId("chapter-article-ch1"));
+    fireEvent.click(screen.getByRole("button", { name: "核心觀點" }));
+
+    expect(onCreateHighlight).toHaveBeenCalledWith({
+      colorKey: "yellow",
+      textQuote: "risk",
+      textPrefix: "Always manage ",
+      textSuffix: " carefully.",
+      chapterTitle: "Precision",
+      location: "chapter:ch1",
+    });
+
+    vi.restoreAllMocks();
+  });
+
+  it("renders EPUB tables, estimated chapter reading time, and interactive footnote popover", () => {
+    render(
+      <ReaderShell
+        title="Antifragile"
+        format="epub"
+        chapters={[
+          {
+            id: "ch-tbl",
+            title: "Triad",
+            text: "Fragile systems break1 under stress. Type Response Antifragile Gains",
+            footnotes: { fn1: "See Nassim Taleb, Chapter 1." },
+            blocks: [
+              {
+                type: "paragraph",
+                text: "Fragile systems break1 under stress.",
+                runs: [
+                  { text: "Fragile systems break" },
+                  { text: "1", footnoteId: "fn1" },
+                  { text: " under stress." },
+                ],
+              },
+              {
+                type: "table",
+                headers: ["Type", "Response"],
+                rows: [["Antifragile", "Gains"]],
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("chapter-reading-time")).toHaveTextContent("約 1 分鐘");
+    expect(screen.getByRole("columnheader", { name: "Type" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Gains" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("footnote-ref-fn1"));
+    const popover = screen.getByTestId("footnote-popover");
+    expect(popover).toHaveTextContent("See Nassim Taleb, Chapter 1.");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("footnote-popover")).not.toBeInTheDocument();
+  });
+
+  it("jumps directly to target <mark> with focus outline when jumpToChapter includes annotationId", () => {
+    vi.useFakeTimers();
+    const markScrollMock = vi.fn();
+
+    const { rerender } = render(
+      <ReaderShell
+        title="Jump Test"
+        format="epub"
+        chapters={SAMPLE_CHAPTERS}
+        highlights={[
+          {
+            id: "ann-jump",
+            colorKey: "yellow",
+            textQuote: "Systems beat willpower",
+          },
+        ]}
+      />,
+    );
+
+    rerender(
+      <ReaderShell
+        title="Jump Test"
+        format="epub"
+        chapters={SAMPLE_CHAPTERS}
+        highlights={[
+          {
+            id: "ann-jump",
+            colorKey: "yellow",
+            textQuote: "Systems beat willpower",
+          },
+        ]}
+        jumpToChapter={{ id: "ch2", annotationId: "ann-jump", seq: 1 }}
+      />,
+    );
+
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2: Systems");
+    const targetMark = document.querySelector("mark[data-annotation-id='ann-jump']") as HTMLElement;
+    expect(targetMark).not.toBeNull();
+    targetMark.scrollIntoView = markScrollMock;
+
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(markScrollMock).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+    expect(document.querySelector("mark[data-annotation-id='ann-jump']")).toHaveAttribute(
+      "data-focused-annotation",
+      "true",
+    );
+
+    vi.useRealTimers();
+  });
+
+  it("uses proportional em heading scale, rich Aa appearance controls, and bottom reading HUD", () => {
+    const onUpdateAppearance = vi.fn();
+    render(
+      <ReaderShell
+        title="Typography"
+        format="epub"
+        progressPercent={42}
+        chapters={[
+          {
+            id: "ch1",
+            title: "Chapter 1",
+            text: "Subheading body text",
+            blocks: [
+              { type: "heading", level: 2, text: "Section Two" },
+              { type: "heading", level: 3, text: "Sub Three" },
+              { type: "paragraph", text: "Body paragraph content." },
+            ],
+          },
+        ]}
+        appearance={{
+          theme: "light",
+          accentColor: "blue",
+          fontFamily: "sans",
+          fontSize: 20,
+          lineHeight: 1.8,
+        }}
+        onUpdateAppearance={onUpdateAppearance}
+      />,
+    );
+
+    // Proportional em headings instead of fixed rem
+    expect(screen.getByTestId("active-chapter").className).toContain("text-[1.55em]");
+    expect(screen.getByRole("heading", { level: 2, name: "Section Two" }).className).toContain(
+      "text-[1.28em]",
+    );
+    expect(screen.getByRole("heading", { level: 3, name: "Sub Three" }).className).toContain(
+      "text-[1.12em]",
+    );
+
+    // Bottom reading HUD
+    const hud = screen.getByTestId("reader-hud");
+    expect(hud).toHaveTextContent("Chapter 1");
+    expect(hud).toHaveTextContent("42%");
+
+    // Rich Aa controls
+    fireEvent.click(screen.getByRole("button", { name: "外觀設定" }));
+    fireEvent.click(screen.getByRole("button", { name: "強調色 暖琥珀" }));
+    expect(onUpdateAppearance).toHaveBeenCalledWith({ accentColor: "amber" });
+
+    fireEvent.click(screen.getByRole("button", { name: "左右對齊" }));
+    fireEvent.click(screen.getByRole("button", { name: "寬" }));
+    const column = screen.getByTestId("reader-content-column");
+    expect(column.style.textAlign).toBe("justify");
+    expect(column.style.maxWidth).toBe("80ch");
   });
 });
