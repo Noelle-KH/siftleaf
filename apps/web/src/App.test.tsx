@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import JSZip from "jszip";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
@@ -118,5 +119,103 @@ describe("App workbench", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
     expect(window.location.pathname).toBe("/settings");
+  });
+
+  it("does not re-fetch EPUB file when reading progress updates", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?><package><manifest>
+        <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+        <item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>
+      </manifest><spine>
+        <itemref idref="c1"/>
+        <itemref idref="c2"/>
+      </spine></package>`,
+    );
+    zip.file("OEBPS/c1.xhtml", `<html><body><h1>Ch 1</h1><p>First.</p></body></html>`);
+    zip.file("OEBPS/c2.xhtml", `<html><body><h1>Ch 2</h1><p>Second.</p></body></html>`);
+    const epubBuffer = await zip.generateAsync({ type: "arraybuffer" });
+
+    const baseBook = {
+      id: "b1",
+      title: "Antifragile",
+      author: "Taleb",
+      format: "epub" as const,
+      status: "inbox" as const,
+      area: null,
+      tags: [],
+      fileSizeBytes: epubBuffer.byteLength,
+      totalPages: null,
+      progressPercent: 0,
+      lastLocation: null,
+      summaryMarkdown: null,
+      lastReadAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    let fileFetchCount = 0;
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (target.endsWith("/api/auth/me")) {
+        return { ok: true, status: 200, json: async () => ({ user: TEST_USER }) };
+      }
+      if (target.endsWith("/api/preferences")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (target.endsWith("/api/books")) {
+        return { ok: true, status: 200, json: async () => [baseBook] };
+      }
+      if (target.endsWith("/api/books/b1/file")) {
+        fileFetchCount += 1;
+        return { ok: true, status: 200, arrayBuffer: async () => epubBuffer.slice(0) };
+      }
+      if (target.endsWith("/api/books/b1/progress") && init?.method === "PUT") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...baseBook,
+            progressPercent: 100,
+            lastLocation: "chapter:epub-ch-2",
+          }),
+        };
+      }
+      if (target.includes("/annotations") || target.endsWith("/api/export-templates")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    const openBtn = await screen.findByRole("button", { name: /Antifragile/i });
+    fireEvent.click(openBtn);
+
+    expect(await screen.findByTestId("active-chapter")).toHaveTextContent("Ch 1");
+    expect(fileFetchCount).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /下一章/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("active-chapter")).toHaveTextContent("Ch 2");
+    });
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, opts]) =>
+            String(u).endsWith("/api/books/b1/progress") &&
+            (opts as RequestInit | undefined)?.method === "PUT",
+        ),
+      ).toBe(true);
+    });
+
+    expect(fileFetchCount).toBe(1);
+    vi.unstubAllGlobals();
   });
 });

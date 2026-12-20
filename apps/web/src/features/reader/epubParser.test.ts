@@ -160,4 +160,256 @@ describe("parseEpubToChapters", () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it("prefers EPUB 2 toc.ncx labels over repeated <head><title> book titles", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?>
+      <package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <metadata><dc:title>反脆弱</dc:title></metadata>
+        <manifest>
+          <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+          <item id="c1" href="text/p1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c2" href="text/p2.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c3" href="text/p3.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine toc="ncx">
+          <itemref idref="c1"/>
+          <itemref idref="c2"/>
+          <itemref idref="c3"/>
+        </spine>
+      </package>`,
+    );
+    zip.file(
+      "OEBPS/toc.ncx",
+      `<?xml version="1.0"?>
+      <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">
+        <navMap>
+          <navPoint id="np1" playOrder="1">
+            <navLabel><text>導讀</text></navLabel>
+            <content src="text/p1.xhtml"/>
+          </navPoint>
+          <navPoint id="np2" playOrder="2">
+            <navLabel><text>第一章 隨機性</text></navLabel>
+            <content src="text/p2.xhtml#sec1"/>
+            <navPoint id="np3" playOrder="3">
+              <navLabel><text>第二章 過度補償</text></navLabel>
+              <content src="text/p3.xhtml"/>
+            </navPoint>
+          </navPoint>
+        </navMap>
+      </ncx>`,
+    );
+    zip.file(
+      "OEBPS/text/p1.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Intro body</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/text/p2.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Chapter 1 body</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/text/p3.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Chapter 2 body</p></body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters.map((c) => c.title)).toEqual(["導讀", "第一章 隨機性", "第二章 過度補償"]);
+  });
+
+  it("prefers EPUB 3 nav.xhtml TOC labels over generic <head><title>", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="EPUB/package.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "EPUB/package.opf",
+      `<?xml version="1.0"?>
+      <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+        <manifest>
+          <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+          <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine>
+          <itemref idref="ch1"/>
+          <itemref idref="ch2"/>
+        </spine>
+      </package>`,
+    );
+    zip.file(
+      "EPUB/nav.xhtml",
+      `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+        <body>
+          <nav epub:type="toc">
+            <ol>
+              <li><a href="ch1.xhtml">Part I: Foundations</a></li>
+              <li><a href="ch2.xhtml#top">Part II: Practice</a></li>
+            </ol>
+          </nav>
+        </body>
+      </html>`,
+    );
+    zip.file(
+      "EPUB/ch1.xhtml",
+      `<html><head><title>Book Title</title></head><body><p>Content 1</p></body></html>`,
+    );
+    zip.file(
+      "EPUB/ch2.xhtml",
+      `<html><head><title>Book Title</title></head><body><p>Content 2</p></body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters.map((c) => c.title)).toEqual(["Part I: Foundations", "Part II: Practice"]);
+  });
+
+  it("falls back to body heading (including nested tags) over book-title <head><title>, and avoids repeating dc:title", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?>
+      <package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <metadata><dc:title>反脆弱</dc:title></metadata>
+        <manifest>
+          <item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine>
+          <itemref idref="c1"/>
+          <itemref idref="c2"/>
+        </spine>
+      </package>`,
+    );
+    zip.file(
+      "OEBPS/c1.xhtml",
+      `<html><head><title>反脆弱</title></head><body><h1><span>第八章</span> 預測</h1><p>Body 1</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/c2.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Body 2 without heading</p></body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters.map((c) => c.title)).toEqual(["第八章 預測", "Chapter 2"]);
+  });
+
+  it("loads spine items with URL-encoded href paths", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?><package><manifest>
+        <item id="c1" href="Text/ch%201.xhtml" media-type="application/xhtml+xml"/>
+      </manifest><spine>
+        <itemref idref="c1"/>
+      </spine></package>`,
+    );
+    zip.file(
+      "OEBPS/Text/ch 1.xhtml",
+      `<html><body><h1>Encoded Chapter</h1><p>Loaded cleanly.</p></body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters).toHaveLength(1);
+    expect(chapters[0]?.title).toBe("Encoded Chapter");
+    expect(chapters[0]?.text).toContain("Loaded cleanly.");
+  });
+
+  it("excludes spine nav.xhtml, preserves nested TOC tocLevel, and marks non-TOC frontmatter without fake Chapter N titles", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?>
+      <package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">
+        <metadata><dc:title>反脆弱</dc:title></metadata>
+        <manifest>
+          <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+          <item id="front" href="front.xhtml" media-type="application/xhtml+xml"/>
+          <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+          <item id="part1" href="part1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine>
+          <itemref idref="cover" linear="no"/>
+          <itemref idref="front"/>
+          <itemref idref="nav"/>
+          <itemref idref="part1"/>
+          <itemref idref="ch1"/>
+        </spine>
+      </package>`,
+    );
+    zip.file(
+      "OEBPS/cover.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Cover page</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/front.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Dedication page</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/nav.xhtml",
+      `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+        <head><title>反脆弱</title></head>
+        <body>
+          <nav epub:type="toc">
+            <ol>
+              <li>
+                <a href="part1.xhtml">第一冊 導讀</a>
+                <ol>
+                  <li><a href="ch1.xhtml">１ 達摩克里斯</a></li>
+                </ol>
+              </li>
+            </ol>
+          </nav>
+        </body>
+      </html>`,
+    );
+    zip.file(
+      "OEBPS/part1.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Part 1 intro</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/ch1.xhtml",
+      `<html><head><title>反脆弱</title></head><body><p>Chapter 1 body</p></body></html>`,
+    );
+
+    const buf = await zip.generateAsync({ type: "arraybuffer" });
+    const chapters = await parseEpubToChapters(buf);
+
+    expect(chapters).toHaveLength(4);
+    expect(chapters[0]).toMatchObject({ title: "", inToc: false });
+    expect(chapters[1]).toMatchObject({ title: "", inToc: false });
+    expect(chapters[2]).toMatchObject({ title: "第一冊 導讀", inToc: true, tocLevel: 0 });
+    expect(chapters[3]).toMatchObject({ title: "１ 達摩克里斯", inToc: true, tocLevel: 1 });
+  });
 });

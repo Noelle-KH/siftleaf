@@ -179,6 +179,17 @@ function renderRunsWithHighlights(
   });
 }
 
+function parseChapterLocation(
+  location: string | null | undefined,
+): { chapterId: string; scrollRatio: number } | null {
+  if (!location) return null;
+  const match = location.match(/^chapter:([^@]+?)(?:@([0-9]*\.?[0-9]+))?$/);
+  if (!match?.[1]) return null;
+  const rawRatio = match[2] ? Number(match[2]) : 0;
+  const scrollRatio = Number.isFinite(rawRatio) ? Math.min(1, Math.max(0, rawRatio)) : 0;
+  return { chapterId: match[1], scrollRatio };
+}
+
 const TOOLBAR_VIEWPORT_MARGIN = 12;
 const DEFAULT_TOOLBAR_WIDTH = 320;
 const DEFAULT_TOOLBAR_HEIGHT = 44;
@@ -260,15 +271,46 @@ export function ReaderShell({
   const lastReportedLocationRef = useRef<string | null>(null);
   const restoredChaptersKeyRef = useRef<string | null>(null);
   const suppressScrollUntilRef = useRef<number>(0);
+  const pendingScrollRestoreRef = useRef<{ chapterId: string; scrollRatio: number } | null>(null);
+  const prevReadingModeRef = useRef<ReadingMode>(readingMode);
 
   useEffect(() => {
     setReadingMode(defaultReadingMode);
   }, [defaultReadingMode]);
 
+  useEffect(() => {
+    return () => {
+      if (scrollThrottleRef.current !== null) {
+        window.clearTimeout(scrollThrottleRef.current);
+      }
+    };
+  }, []);
+
   // Suppress scroll progress reporting briefly when toggling between Original PDF and Text View
   useEffect(() => {
     suppressScrollUntilRef.current = Date.now() + 700;
   }, [pdfTextViewActive]);
+
+  const scrollToChapterPosition = useCallback(
+    (chapterId: string, scrollRatio: number, behavior: ScrollBehavior) => {
+      suppressScrollUntilRef.current = Date.now() + 900;
+      const el = document.getElementById(`chapter-${chapterId}`);
+      const container = mainScrollRef.current;
+      if (scrollRatio > 0 && container && el && el.offsetHeight > 0) {
+        const targetTop = Math.max(0, el.offsetTop + scrollRatio * el.offsetHeight);
+        if (typeof container.scrollTo === "function") {
+          container.scrollTo({ top: targetTop, behavior });
+        } else {
+          container.scrollTop = targetTop;
+        }
+        return;
+      }
+      if (typeof el?.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior, block: "start" });
+      }
+    },
+    [],
+  );
 
   // Restore last reading chapter ONCE per chapter-set / mode load (never re-run on live scroll updates)
   const chaptersKey = `${pdfTextViewActive ? "text" : format}:${chapters[0]?.id ?? ""}:${chapters.length}`;
@@ -278,9 +320,11 @@ export function ReaderShell({
     restoredChaptersKeyRef.current = chaptersKey;
 
     let targetIdx = -1;
-    const chMatch = initialLocation.match(/^chapter:(.+)$/);
-    if (chMatch?.[1]) {
-      targetIdx = chapters.findIndex((c) => c.id === chMatch[1]);
+    let scrollRatio = 0;
+    const chParsed = parseChapterLocation(initialLocation);
+    if (chParsed) {
+      targetIdx = chapters.findIndex((c) => c.id === chParsed.chapterId);
+      scrollRatio = chParsed.scrollRatio;
     } else {
       const pageMatch = initialLocation.match(/^(?:page|pdf-text):(\d+)$/);
       if (pageMatch?.[1]) {
@@ -290,20 +334,51 @@ export function ReaderShell({
     }
     if (targetIdx !== -1) {
       setActiveChapterIdx(targetIdx);
+      lastReportedLocationRef.current = initialLocation;
       const targetChapter = chapters[targetIdx];
-      if (readingMode === "scrolled" && targetChapter) {
-        suppressScrollUntilRef.current = Date.now() + 700;
-        window.setTimeout(() => {
-          document
-            .getElementById(`chapter-${targetChapter.id}`)
-            ?.scrollIntoView({ behavior: "auto", block: "start" });
-        }, 120);
+      if (targetChapter) {
+        if (readingMode === "scrolled") {
+          suppressScrollUntilRef.current = Date.now() + 900;
+          window.setTimeout(() => {
+            scrollToChapterPosition(targetChapter.id, scrollRatio, "auto");
+          }, 80);
+        } else {
+          pendingScrollRestoreRef.current = { chapterId: targetChapter.id, scrollRatio };
+          if (scrollRatio > 0) {
+            suppressScrollUntilRef.current = Date.now() + 900;
+            window.setTimeout(() => {
+              const container = mainScrollRef.current;
+              if (container && container.scrollHeight > container.clientHeight) {
+                const maxScroll = container.scrollHeight - container.clientHeight;
+                container.scrollTop = Math.round(maxScroll * scrollRatio);
+              }
+            }, 80);
+          }
+        }
       }
     }
-  }, [chaptersKey, initialLocation, chapters, readingMode]);
+  }, [chaptersKey, initialLocation, chapters, readingMode, scrollToChapterPosition]);
 
   const focusMode = !leftOpen && !rightOpen;
   const activeChapter = chapters[activeChapterIdx] ?? chapters[0] ?? null;
+
+  // When switching into scrolled mode (async preference load or manual toggle), scroll to active chapter
+  useEffect(() => {
+    const prevMode = prevReadingModeRef.current;
+    prevReadingModeRef.current = readingMode;
+    if (readingMode !== "scrolled" || prevMode === "scrolled" || chapters.length === 0) return;
+
+    const pending = pendingScrollRestoreRef.current;
+    pendingScrollRestoreRef.current = null;
+    const targetId = pending?.chapterId ?? activeChapter?.id;
+    const targetRatio = pending?.scrollRatio ?? 0;
+    if (!targetId) return;
+
+    suppressScrollUntilRef.current = Date.now() + 900;
+    window.setTimeout(() => {
+      scrollToChapterPosition(targetId, targetRatio, "auto");
+    }, 80);
+  }, [readingMode, chapters, activeChapter, scrollToChapterPosition]);
 
   useEffect(() => {
     onActiveChapterChange?.(activeChapter);
@@ -312,10 +387,14 @@ export function ReaderShell({
   const updateChapterIndex = useCallback(
     (nextIdx: number) => {
       setActiveChapterIdx(nextIdx);
+      pendingScrollRestoreRef.current = null;
+      suppressScrollUntilRef.current = 0;
       if (chapters.length > 0 && onProgressChange) {
         const pct = Math.round(((nextIdx + 1) / chapters.length) * 100);
         const ch = chapters[nextIdx];
-        onProgressChange(pct, `chapter:${ch?.id ?? nextIdx + 1}`);
+        const loc = `chapter:${ch?.id ?? nextIdx + 1}`;
+        lastReportedLocationRef.current = loc;
+        onProgressChange(pct, loc);
       }
     },
     [chapters, onProgressChange],
@@ -420,6 +499,10 @@ export function ReaderShell({
     () => searchBookChapters(chapters, searchQuery),
     [chapters, searchQuery],
   );
+  const tocChapters = useMemo(
+    () => (chapters.some((c) => c.inToc) ? chapters.filter((c) => c.inToc) : chapters),
+    [chapters],
+  );
 
   const handleSelectChapterById = useCallback(
     (chapterId: string) => {
@@ -428,11 +511,13 @@ export function ReaderShell({
         updateChapterIndex(idx);
         onSelectChapter?.(chapterId);
         if (readingMode === "scrolled") {
+          suppressScrollUntilRef.current = Date.now() + 1000;
           const el = document.getElementById(`chapter-${chapterId}`);
           if (typeof el?.scrollIntoView === "function") {
             el.scrollIntoView({ behavior: "smooth", block: "start" });
           }
         } else if (typeof mainScrollRef.current?.scrollTo === "function") {
+          suppressScrollUntilRef.current = Date.now() + 500;
           mainScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
         }
       }
@@ -449,7 +534,7 @@ export function ReaderShell({
   }, [jumpToChapter, handleSelectChapterById]);
 
   const handleMainScroll = () => {
-    if (readingMode !== "scrolled" || !onProgressChange || !mainScrollRef.current) return;
+    if (!onProgressChange || !mainScrollRef.current) return;
     if (Date.now() < suppressScrollUntilRef.current) return;
     if (scrollThrottleRef.current !== null) return;
 
@@ -457,6 +542,27 @@ export function ReaderShell({
       scrollThrottleRef.current = null;
       const container = mainScrollRef.current;
       if (!container) return;
+
+      if (readingMode === "paginated") {
+        if (renderCustomCanvas || !activeChapter || chapters.length === 0) return;
+        const scrollable = container.scrollHeight - container.clientHeight;
+        if (scrollable <= 40) return;
+        const rawRatio = Math.min(1, Math.max(0, container.scrollTop / scrollable));
+        const quantizedRatio = Math.min(0.95, Math.round(rawRatio * 20) / 20);
+        const pct =
+          rawRatio >= 0.98
+            ? Math.min(100, Math.round(((activeChapterIdx + 1) / chapters.length) * 100))
+            : Math.min(100, Math.round(((activeChapterIdx + rawRatio) / chapters.length) * 100));
+        const loc =
+          quantizedRatio > 0
+            ? `chapter:${activeChapter.id}@${quantizedRatio.toFixed(2)}`
+            : `chapter:${activeChapter.id}`;
+        if (lastReportedLocationRef.current !== loc) {
+          lastReportedLocationRef.current = loc;
+          onProgressChange(pct, loc);
+        }
+        return;
+      }
 
       const containerTop = container.getBoundingClientRect().top;
 
@@ -486,16 +592,32 @@ export function ReaderShell({
       // 2. Check EPUB / OCR text chapters
       if (chapters.length > 0) {
         let bestIdx = 0;
+        let bestEl: HTMLElement | null = null;
         for (let i = 0; i < chapters.length; i++) {
           const ch = chapters[i]!;
           const el = document.getElementById(`chapter-${ch.id}`);
           if (el && el.getBoundingClientRect().top - containerTop <= 140) {
             bestIdx = i;
+            bestEl = el;
           }
         }
         const ch = chapters[bestIdx];
-        const pct = Math.min(100, Math.round(((bestIdx + 1) / chapters.length) * 100));
-        const loc = `chapter:${ch?.id ?? bestIdx + 1}`;
+        let rawRatio = 0;
+        if (bestEl && bestEl.offsetHeight > 0) {
+          const passed = Math.max(0, containerTop - bestEl.getBoundingClientRect().top);
+          rawRatio = Math.min(1, Math.max(0, passed / bestEl.offsetHeight));
+        }
+        const quantizedRatio = Math.min(0.95, Math.round(rawRatio * 20) / 20);
+        const atBottom =
+          container.scrollHeight > container.clientHeight &&
+          container.scrollTop + container.clientHeight >= container.scrollHeight - 24;
+        const pct = atBottom
+          ? 100
+          : Math.min(100, Math.round(((bestIdx + rawRatio) / chapters.length) * 100));
+        const loc =
+          quantizedRatio > 0
+            ? `chapter:${ch?.id ?? bestIdx + 1}@${quantizedRatio.toFixed(2)}`
+            : `chapter:${ch?.id ?? bestIdx + 1}`;
         if (lastReportedLocationRef.current !== loc) {
           lastReportedLocationRef.current = loc;
           setActiveChapterIdx(bestIdx);
@@ -985,13 +1107,14 @@ export function ReaderShell({
               </ul>
             ) : (
               <ul className="space-y-1">
-                {chapters.map((ch) => (
+                {tocChapters.map((ch) => (
                   <li key={ch.id}>
                     <button
                       type="button"
                       onClick={() => handleSelectChapterById(ch.id)}
-                      className="w-full text-left px-2 py-1.5 text-xs cursor-pointer"
+                      className="w-full text-left pr-2 py-1.5 text-xs cursor-pointer"
                       style={{
+                        paddingLeft: `${8 + (ch.tocLevel ?? 0) * 14}px`,
                         borderRadius: "var(--radius-sm)",
                         backgroundColor:
                           ch.id === activeChapter?.id ? "var(--accent-subtle)" : "transparent",
@@ -1064,13 +1187,15 @@ export function ReaderShell({
                         onMouseUp={() => handleCanvasSelection(ch.title, chapterLocation)}
                         onTouchEnd={() => handleCanvasSelection(ch.title, chapterLocation)}
                       >
-                        <h1
-                          data-testid={ch.id === activeChapter?.id ? "active-chapter" : undefined}
-                          className="text-xl font-semibold mb-6 pb-3 border-b"
-                          style={{ borderColor: "var(--border-subtle)" }}
-                        >
-                          {ch.title}
-                        </h1>
+                        {ch.title && (
+                          <h1
+                            data-testid={ch.id === activeChapter?.id ? "active-chapter" : undefined}
+                            className="text-xl font-semibold mb-6 pb-3 border-b"
+                            style={{ borderColor: "var(--border-subtle)" }}
+                          >
+                            {ch.title}
+                          </h1>
+                        )}
                         <div className="space-y-5">
                           {ch.blocks && ch.blocks.length > 0
                             ? ch.blocks.map((block, bIdx) => {

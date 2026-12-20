@@ -369,4 +369,152 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     fireEvent.click(screen.getByRole("button", { name: "刪除劃線" }));
     expect(onDeleteHighlight).toHaveBeenCalledWith("ann-1");
   });
+
+  it("restores saved chapter when defaultReadingMode switches asynchronously to scrolled", () => {
+    vi.useFakeTimers();
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    const { rerender } = render(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        defaultReadingMode="paginated"
+        initialLocation="chapter:ch2"
+        chapters={SAMPLE_CHAPTERS}
+      />,
+    );
+
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2: Systems");
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+    rerender(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        defaultReadingMode="scrolled"
+        initialLocation="chapter:ch2"
+        chapters={SAMPLE_CHAPTERS}
+      />,
+    );
+
+    vi.advanceTimersByTime(200);
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("preserves current chapter by scrolling to it when manually toggling paginated to scrolled", () => {
+    vi.useFakeTimers();
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    render(<ReaderShell title="Deep Work" format="epub" chapters={SAMPLE_CHAPTERS} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /下一章/i }));
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2: Systems");
+    scrollIntoViewMock.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: /連續捲動/i }));
+    vi.advanceTimersByTime(200);
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("suppresses intermediate scroll progress updates after clicking a TOC item in scrolled mode", () => {
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = vi.fn();
+    const onProgressChange = vi.fn();
+
+    render(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        defaultReadingMode="scrolled"
+        chapters={SAMPLE_CHAPTERS}
+        onProgressChange={onProgressChange}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "[" });
+    const ch1El = screen.getByTestId("chapter-article-ch1");
+    const ch2El = screen.getByTestId("chapter-article-ch2");
+    vi.spyOn(ch1El, "getBoundingClientRect").mockReturnValue({ top: 0 } as DOMRect);
+    vi.spyOn(ch2El, "getBoundingClientRect").mockReturnValue({ top: 500 } as DOMRect);
+
+    fireEvent.click(screen.getByRole("button", { name: "Chapter 2: Systems" }));
+    expect(onProgressChange).toHaveBeenCalledWith(100, "chapter:ch2");
+    onProgressChange.mockClear();
+
+    // Simulate scroll event fired during smooth scroll while Chapter 1 is still near the top
+    fireEvent.scroll(screen.getByTestId("reader-scroll-container"));
+    vi.advanceTimersByTime(400);
+
+    expect(onProgressChange).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("restores and saves intra-chapter scroll ratio in chapter:<id>@<ratio> format", () => {
+    vi.useFakeTimers();
+    const onProgressChange = vi.fn();
+
+    render(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        defaultReadingMode="paginated"
+        initialLocation="chapter:ch2@0.50"
+        chapters={SAMPLE_CHAPTERS}
+        onProgressChange={onProgressChange}
+      />,
+    );
+
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("Chapter 2: Systems");
+
+    // Navigate back to ch1 and simulate scrolling 50% down ch1 in paginated mode
+    fireEvent.click(screen.getByRole("button", { name: /上一章/i }));
+    onProgressChange.mockClear();
+
+    const container = screen.getByTestId("reader-scroll-container");
+    Object.defineProperty(container, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(container, "clientHeight", { value: 400, configurable: true });
+    Object.defineProperty(container, "scrollTop", {
+      value: 300,
+      writable: true,
+      configurable: true,
+    });
+
+    fireEvent.scroll(container);
+    vi.advanceTimersByTime(400);
+
+    expect(onProgressChange).toHaveBeenCalledWith(25, "chapter:ch1@0.50");
+    vi.useRealTimers();
+  });
+
+  it("filters sidebar TOC to inToc chapters, indents nested tocLevel items, and omits empty h1", () => {
+    const hierarchicalChapters = [
+      { id: "cover", title: "", text: "Cover page", inToc: false },
+      { id: "part1", title: "第一冊 導讀", text: "Part 1 intro", inToc: true, tocLevel: 0 },
+      { id: "ch1", title: "１ 達摩克里斯", text: "Chapter 1 body", inToc: true, tocLevel: 1 },
+    ];
+
+    render(<ReaderShell title="反脆弱" format="epub" chapters={hierarchicalChapters} />);
+
+    // Active chapter is cover with empty title -> no empty <h1> rendered in canvas
+    expect(screen.queryByTestId("active-chapter")).not.toBeInTheDocument();
+
+    // Open left sidebar -> only inToc items appear (no cover), with nested indentation
+    fireEvent.keyDown(window, { key: "[" });
+    const sidebar = screen.getByTestId("left-sidebar");
+    const tocButtons = Array.from(sidebar.querySelectorAll("ul button"));
+    expect(tocButtons.map((b) => b.textContent)).toEqual(["第一冊 導讀", "１ 達摩克里斯"]);
+
+    const partPad = Number.parseFloat((tocButtons[0] as HTMLElement).style.paddingLeft || "0");
+    const ch1Pad = Number.parseFloat((tocButtons[1] as HTMLElement).style.paddingLeft || "0");
+    expect(ch1Pad).toBeGreaterThan(partPad);
+
+    // Clicking nested TOC item jumps to that chapter
+    fireEvent.click(tocButtons[1]!);
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("１ 達摩克里斯");
+  });
 });

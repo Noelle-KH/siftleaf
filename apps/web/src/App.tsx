@@ -296,6 +296,8 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     () => books.find((b) => b.id === selectedBookId) ?? null,
     [books, selectedBookId],
   );
+  const activeBookId = activeBook?.id ?? null;
+  const activeBookFormat = activeBook?.format ?? null;
 
   // Automatic active reading session tracker (flushes every 15s and on leaving reader)
   const flushReadingSession = useCallback(async (bookId: string) => {
@@ -352,15 +354,16 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   // Parse uploaded EPUB chapters and revoke Blob URLs cleanly on switch/unmount
   useEffect(() => {
-    if (skipInitialFetch || !activeBook || activeBook.format !== "epub") {
+    if (skipInitialFetch || !activeBookId || activeBookFormat !== "epub") {
       setEpubChapters(null);
       return;
     }
+    setEpubChapters(null);
     let cancelled = false;
     let loadedChapters: BookChapterContent[] | null = null;
     (async () => {
       try {
-        const res = await fetch(apiUrl(`/api/books/${activeBook.id}/file`), {
+        const res = await fetch(apiUrl(`/api/books/${activeBookId}/file`), {
           credentials: "include",
         });
         if (!res.ok || cancelled) return;
@@ -381,7 +384,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       cancelled = true;
       revokeEpubObjectUrls(loadedChapters);
     };
-  }, [activeBook, skipInitialFetch]);
+  }, [activeBookId, activeBookFormat, skipInitialFetch]);
 
   const handleUploadBook = async (payload: {
     file: File;
@@ -424,6 +427,9 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleOpenBook = async (bookId: string) => {
     const target = books.find((b) => b.id === bookId) ?? null;
+    if (bookId !== selectedBookId) {
+      setEpubChapters(null);
+    }
     setSelectedBookId(bookId);
     setPdfChapters([]);
     setPdfJumpPage(undefined);
@@ -598,7 +604,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   };
 
   const handleJumpToAnnotation = (location: string) => {
-    const chMatch = location.match(/^chapter:(.+)$/);
+    const chMatch = location.match(/^chapter:([^@]+)/);
     if (chMatch?.[1]) {
       setChapterJump((prev) => ({ id: chMatch[1]!, seq: (prev?.seq ?? 0) + 1 }));
       return;
@@ -615,7 +621,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   const handleJumpFromGlobalNote = async (bookId: string, location: string) => {
     await handleOpenBook(bookId);
-    const chMatch = location.match(/^chapter:(.+)$/);
+    const chMatch = location.match(/^chapter:([^@]+)/);
     if (chMatch?.[1]) {
       setChapterJump((prev) => ({ id: chMatch[1]!, seq: (prev?.seq ?? 0) + 1 }));
       return;
@@ -812,6 +818,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
       {activeTab === "reader" && (
         <ReaderShell
+          key={activeBook?.id ?? "demo"}
           title={activeBook?.title ?? "Siftleaf Demo Book"}
           format={activeBook?.format ?? "epub"}
           defaultReadingMode={preferences.readingMode}
