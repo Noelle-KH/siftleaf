@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |---|---|
 | **產品名稱** | **Siftleaf** |
-| **文件版本** | v1.4 |
+| **文件版本** | v1.5 |
 | **開發紀律** | 嚴格 **TDD（Red → Green → Refactor）** |
 | **測試工具鏈** | Vitest + React Testing Library + Fastify `inject()` + SQLite `:memory:` + Playwright |
 
@@ -63,6 +63,10 @@
 | **FR-08 AI 輔助（BYOK）** | Unit + Integration | • 未設定 Key 時呼叫 AI 回傳明確 `422 AI_NOT_CONFIGURED`，非 AI 功能不受影響<br>• SSE 串流端點正確推送 `data:` chunks 與結束訊號 `[DONE]`<br>• 長書 Map-Reduce 分塊函式在超出 Token 上限時正確切分並彙總，且寫入 `ai_usage_ledger` |
 | **FR-09 Obsidian 匯出** | Unit + Integration | • 模板變數插值正確轉義 YAML 特殊字元（如書名含冒號 `:` 或引號 `"`）<br>• 依「章節順序」與「螢光筆語意分組」輸出結構皆符合預期<br>• 形態 A（含截圖）產出 `.zip`，解壓後驗證內含 `書名.md` 與 `assets/<slug>/fig-01.png` 且相對路徑一致<br>• 形態 B 產出多份符合 `Card.md`（`## 核心觀點`、`## 延伸連結`、`## 來源`）的 `.md` 檔於 `.zip` 中 |
 | **Health（Render）** | Integration | • `GET /api/health` 無需登入即回傳 `200 { status: "ok" }` |
+| **FR-10 網頁文章匯入** | Unit + Integration | • SSRF 防護拒絕 `127.0.0.1`、`10.0.0.0/8`、`169.254.169.254` 與 `file://` 等危險網址<br>• `FakeHtmlFetcher` 注入測試 Readability 清洗結果與 `.md`/`.txt` 上傳寫入 `Inbox` |
+| **FR-11 離線快取與同步** | Unit + Component | • `bookCache`（Fake IndexedDB）命中不重複 fetch 並於超過 LRU 上限時淘汰舊書<br>• 離線變更佇列於恢復連線後依序冪等重放並去重 |
+| **FR-12 每日回顧** | Unit + Integration | • SM-2 間隔計算純函式驗證「記住了／延後／封存」排程<br>• `GET /api/review/daily` 與 `POST /api/review/:id` 強制 `user_id` 隔離 |
+| **FR-13 行動端（Capacitor）** | Unit + Integration | • `Authorization: Bearer` 雙軌驗證與撤銷後 `401` 防護<br>• `LocalBookStorePort` 契約測試（Web IDB Adapter vs Mobile Filesystem/SQLite Fake Adapter） |
 
 ---
 
@@ -82,6 +86,10 @@
 | **M9：架構體質、URL 路由與大檔 PDF 虛擬化** | ✅ 已完成 | 導入輕量 URL 路由（`/library`、`/read/:bookId`、`/notes`、`/stats`、`/settings`）支援重整保留位置與上一頁導覽、`App.tsx` 狀態拆分為專責 Hooks（`useBooks`／`useAnnotations`／`useAiAssistant`）、`PdfReaderCanvas` 導入 `IntersectionObserver` + `getVirtualizedPageWindow()` 真虛擬化卸載離屏 Canvas、Render 冷啟動逾 2 秒友善喚醒提示、GitHub Actions CI 工作流（`.github/workflows/ci.yml`） | • 路由單元／元件測試驗證 URL 同步、重整還原 `/read/:bookId` 與 `popstate` 上一頁切換<br>• `PdfReaderCanvas` 虛擬化測試驗證長頁數 PDF 僅掛載可視視窗內 Canvas，離屏頁保留佔位不渲染<br>• 冷啟動計時測試驗證載入超過門檻顯示喚醒提示<br>• CI YAML 覆蓋 `typecheck`、`lint`、`test:coverage`、`build` 且全套件測試與 E2E 全綠 |
 | **M10：Obsidian 自訂模板、書庫標籤與 AI 用量閉環** | ✅ 已完成 | 設定頁 Obsidian 自訂模板 CRUD（串接 `/api/export-templates`）＋匯出彈窗切換模板、形態 B 原子卡片匯出前逐張微調與勾選排除、書庫書目編輯（書名／作者／領域／多標籤）與依標籤／格式篩選、設定頁常用領域（Area）／標籤（Tag）管理與上傳／編輯一鍵套用、新增 `GET /api/stats/ai-usage` 並於統計頁呈現 BYOK Token 用量摘要 | • `apps/api` 整合測試驗證 `GET /api/stats/ai-usage` 彙總正確性、`presetAreas`/`presetTags` 持久化與多租戶 IDOR 隔離<br>• 設定頁模板管理、`TaxonomySettingsPanel` 與 `ObsidianExportModal` 測試驗證模板切換、常用分類管理、卡片編輯與排除勾選<br>• `LibraryView` 與 `UploadBookModal` 測試驗證編輯書目／標籤、快捷套用與依標籤／格式篩選<br>• `StatsDashboard` 測試驗證 Token 用量卡片渲染 |
 | **M11：進階 EPUB 排版與跨書全域筆記庫** | ✅ 已完成 (`v1.4.0`) | `epubParser` 擴充行內格式（`strong`／`em`／`code`）與書內插圖安全還原（Blob URL 生命週期自動釋放）、閱讀畫布點擊既有劃線 `<mark>` 彈出快速改色／寫心得／刪除浮層、後端 `GET /api/annotations?q=&color=` 跨書搜尋 API 與前端 `/notes` 全域筆記庫（點擊直接開書跳轉對應章節或 PDF 頁碼） | • `epubParser` 單元測試驗證行內格式 `runs`、ZIP 圖片擷取與 XSS 過濾<br>• `ReaderShell` 測試驗證點擊既有 `<mark>` 彈出快速編輯浮層並觸發更新／刪除<br>• `apps/api` 整合測試驗證 `GET /api/annotations?q=&color=` 跨書查詢與多租戶隔離<br>• 全域筆記庫元件與 E2E 測試驗證搜尋、語意篩選與點擊跨書跳轉 |
+| **M12：深度書籍閱讀體驗打磨** | 🗓️ 規劃中 (`v1.5.0`) | 上傳自動擷取封面（`cover_key`）與 Metadata、書庫清單／書架封面檢視切換、劃線寫入 `text_prefix`/`text_suffix` 並支援跨行內樣式精準高亮、EPUB `<table>` 表格與註腳浮動彈窗、本章預估剩餘時間、IndexedDB 書籍快取（LRU） | • `packages/shared` 跨 `runs` 區間高亮投影單元測試<br>• `epubParser` 驗證封面、`<table>` 與註腳彈窗資料<br>• `apps/api` 驗證 `GET /api/books/:id/cover` 跨租戶 IDOR（404）與刪書清理<br>• `bookCache` Fake IDB 驗證快取命中與 LRU 淘汰 |
+| **M13：全通路內容攝取與 Power-User 工作流** | 🗓️ 規劃中 (`v1.6.0`) | URL 網頁文章匯入（Readability + SSRF 防護 + Bookmarklet）與 `.md`/`.txt` 上傳、全域 `Cmd/Ctrl + K` 指令面板與書庫鍵盤流、自訂 AI Prompt 模板與章節＋劃線多輪對話、PWA 離線閱讀與離線同步佇列 | • SSRF 網址驗證與 `FakeHtmlFetcher` 整合測試<br>• AI Prompt CRUD 多租戶隔離測試<br>• Command Palette 鍵盤防衝突與離線佇列重放測試 |
+| **M14：知識內化與 Obsidian 生態護城河** | 🗓️ 規劃中 (`v1.7.0`) | PAT 權杖管理與 `GET /api/sync/obsidian` 增量同步、`packages/obsidian-plugin` 背景同步（保留手動區塊）、Daily Review（`/review`＋SM-2 間隔重複）、TTS 語音朗讀（Web Speech API / BYOK TTS） | • SM-2 排程與 Obsidian 增量區塊合併純函式單元測試<br>• PAT 雜湊驗證、撤銷 `401` 與跨租戶同步隔離測試<br>• Daily Review 與 TTS 控制列元件測試 |
+| **M15：行動端 App（方案 A：Capacitor）** | 🗓️ 規劃中 (`v2.0.0`) | • **M15.1**：`apps/mobile` Capacitor 殼層、Bearer Auth＋Deep Link Google OAuth（Keychain/Keystore）、Safe Area 與 Status Bar 聯動<br>• **M15.2**：`LocalBookStorePort` 接通原生 Filesystem + SQLite 離線書庫與 Last-Write-Wins 雙向同步<br>• **M15.3**：iOS Share Extension / Android Intent Filter（URL/EPUB/PDF 匯入）、滑動翻頁與背景鎖屏 TTS<br>• **M15.4**：Android AAB/APK 與 iOS TestFlight 建置發布 | • Bearer Token 跨租戶與撤銷整合測試<br>• `LocalBookStorePort` 雙實作契約與衝突解決單元測試<br>• Share Sheet payload 解析與行動端手勢元件測試<br>• Android APK / iOS TestFlight 實機冒煙驗證 |
 
 ---
 

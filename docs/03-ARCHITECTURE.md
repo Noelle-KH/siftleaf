@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 |---|---|
 | **產品名稱** | **Siftleaf** |
-| **文件版本** | v1.4 |
+| **文件版本** | v1.5 |
 | **核心技術棧** | TypeScript (Strict) / React / Node.js / SQLite (libSQL + Drizzle ORM) |
 | **部署架構** | 輕量雲端託管（Cloudflare Pages + Render + Turso + Cloudflare R2，個人階段可 \$0/月運行） |
 | **開發模式** | 嚴格 TDD（Hexagonal / Ports & Adapters 可測試架構） |
@@ -64,12 +64,15 @@ flowchart TB
 |---|---|---|
 | **Monorepo** | `pnpm` Workspaces | 安裝快速、嚴格依賴隔離，清楚劃分 `apps/web`、`apps/api`、`packages/shared`。 |
 | **前端框架** | React 19 + Vite + TypeScript + Tailwind CSS v4 | 啟動與 HMR 極快，CSS Variables 直接映射 [02-DESIGN-SPEC.md](file:///c:/Document/Program/Reader/docs/02-DESIGN-SPEC.md) 的 Theme & Accent Tokens；採用 History API 輕量前端路由（`/library`、`/read/:bookId`、`/notes`、`/stats`、`/settings`）並將狀態拆分至專責 Custom Hooks（`useBooks`、`useAnnotations`、`useAiAssistant`），維持高可測試性與低耦合。 |
-| **EPUB 閱讀引擎** | `jszip` OPF/Spine 解析器 + 結構化語意渲染（`epubParser.ts`） | 零額外 DOM/jQuery 依賴，支援分頁／連續捲動切換、TOC 與全文搜尋；章節解析保留 `text`（供搜尋、AI 摘要與劃線匹配）並產出安全語意區塊 `blocks`（`heading` / `paragraph` / `blockquote` / `list` / `image` 與行內 `runs`：`strong`/`em`/`code`，不使用 `dangerouslySetInnerHTML`，從根源杜絕 XSS；書內插圖以 Blob URL 呈現並於卸載時 `revokeObjectURL`），搭配 `TextQuoteSelector` 做定位回退。 |
+| **EPUB 閱讀引擎** | `jszip` OPF/Spine 解析器 + 結構化語意渲染（`epubParser.ts`） | 零額外 DOM/jQuery 依賴，支援分頁／連續捲動切換、正式 `nav.xhtml` / `toc.ncx` 層級縮排（排除內建目錄頁本身）與全文搜尋；章節解析保留 `text`（供搜尋、AI 摘要與劃線匹配）並產出安全語意區塊 `blocks`（`heading` / `paragraph` / `blockquote` / `list` / `image`，後續擴充 `table` 與註腳彈窗），不使用 `dangerouslySetInnerHTML`，從根源杜絕 XSS；書內插圖以 Blob URL 呈現並於卸載時 `revokeObjectURL`；搭配 `TextQuoteSelector`（`quote + prefix + suffix`）做精準定位。 |
 | **PDF 閱讀引擎** | `pdfjs-dist`（Mozilla PDF.js） | 業界標準；原生支援電子版 TextLayer 選字與掃描版 Canvas 渲染、HTTP Range Request 串流載入、頁碼跳轉與符合寬度縮放；連續捲動模式結合 `IntersectionObserver` 與 `getVirtualizedPageWindow()` 僅掛載可視頁 ± 2 頁 Canvas（離屏頁保留預估尺寸佔位避免版面跳動與 OOM）；框選截圖以歸一化座標 `[0..1]` 儲存並於 Canvas 裁切高解析度 PNG 上傳。 |
 | **後端框架** | Node.js 22 + **Fastify** + TypeScript | 原生支援 Schema 驗證與 SSE Streaming；內建 `fastify.inject()` 可在 TDD 整合測試中直接測試完整 HTTP 生命週期，無須綁定真實 Port。 |
 | **資料庫與 ORM** | **SQLite**（`@libsql/client` + **Drizzle ORM**） | 100% SQLite 語法；本地開發用本地 `.db` 檔、TDD 測試用 `:memory:`、雲端部署直連 **Turso（libSQL）**，零維運且與本地行為完全一致。 |
 | **物件儲存** | **Cloudflare R2**（S3 SDK，封裝於 `StoragePort`） | 10GB 免費額度且**零出口流量費（Egress = \$0）**，極適合頻繁串流 ≤ 100MB PDF 與截圖；本地與測試自動切換為 `LocalDiskStorage` / `InMemoryStorage`。 |
 | **Obsidian 打包** | 自建輕量模板渲染器（`packages/shared`）+ `jszip` | 純函式設計，無危險 `eval`，支援 `{{var}}`、條件區塊與分組排序；可 100% 單元測試所有邊界字元與相對路徑圖片打包。 |
+| **離線儲存抽象** | `LocalBookStorePort`（Web: IndexedDB / Mobile: Capacitor Filesystem + SQLite） | 統一前端快取與離線讀寫介面；Web 版先以 IndexedDB（LRU 上限）快取書籍二進位與離線變更佇列，行動端無縫切換為原生 Filesystem + SQLite。 |
+| **Obsidian 同步外掛** | `packages/obsidian-plugin`（規劃中） | 輕量 Obsidian Community Plugin，透過 Personal Access Token（PAT）與 `GET /api/sync/obsidian` 增量同步整書筆記、原子卡片與圖片至 Vault，保留使用者手動編輯區塊。 |
+| **行動端 App（方案 A）** | **Capacitor 6+（`apps/mobile`）**（規劃中） | 複用 85–90% `apps/web` 與 `packages/shared` 程式碼；透過原生外掛取得 iOS/Android **Share Extension**、**Keychain / Keystore**、**Filesystem + SQLite** 與**背景鎖屏 TTS**，單人即可同時維護 Web + iOS + Android。 |
 
 ---
 
@@ -101,18 +104,21 @@ erDiagram
 | `user_preferences` | `user_id` (PK/FK), `theme` (`'light'\|'dark'\|'sepia'`), `accent_color` (`'blue'\|'amber'\|'sage'\|'mono'`), `font_family`, `reading_mode` (`'paginated'\|'scrolled'`), `font_size` (`16–22`), `line_height` (`1.6–2.0`), `highlight_palette_json`, `updated_at` | 儲存外觀、字體、預設閱讀模式、字級行距與自訂 5 色語意螢光筆名稱／順序（`FR-04`, `FR-07`）；前端 `AppearanceProvider` 同步映射至 `--reader-font-size`、`--reader-line-height` CSS Variables。 |
 | `user_ai_configs` | `id` (PK), `user_id` (FK), `provider`, `base_url`, `model`, `encrypted_api_key`, `iv`, `auth_tag`, `is_active`, `created_at` | BYOK API Key 採 AES-256-GCM 加密儲存（`FR-01`, `FR-08`）。 |
 | `ai_usage_ledger` | `id` (PK), `user_id` (FK), `billing_source` (`'byok'\|'platform_quota'`), `provider`, `model`, `feature`, `prompt_tokens`, `completion_tokens`, `created_at` | 記錄 Token 消耗，MVP 供使用者檢視 BYOK 用量，未來直接銜接商業化配額計費。 |
-| `books` | `id` (PK), `user_id` (FK), `title`, `author`, `format` (`'epub'\|'pdf'`), `status` (`'inbox'\|'later'\|'archive'`), `area`, `storage_key`, `cover_key`, `file_size_bytes`, `total_pages`, `progress_percent`, `last_location`, `summary_markdown`, `last_read_at`, `created_at` | 索引 `(user_id, status, last_read_at DESC)`；`area` 預設對應 Obsidian 領域名稱如 `Finance & Trading`。 |
+| `books` | `id` (PK), `user_id` (FK), `title`, `author`, `format` (`'epub'\|'pdf'`，規劃擴充 `'article'`), `status` (`'inbox'\|'later'\|'archive'`), `area`, `storage_key`, `cover_key`, `source_url` (規劃中), `file_size_bytes`, `total_pages`, `progress_percent`, `last_location`, `summary_markdown`, `last_read_at`, `created_at` | 索引 `(user_id, status, last_read_at DESC)`；`area` 預設對應 Obsidian 領域名稱如 `Finance & Trading`。 |
 | `tags` / `book_tags` | `tags(id, user_id, name)` UNIQUE `(user_id, name)`；`book_tags(book_id, tag_id)` | 自訂分類與多標籤篩選（`FR-02`）。 |
-| `annotations` | `id` (PK), `user_id` (FK), `book_id` (FK), `type` (`'highlight'\|'pdf_crop'`), `color_key`, `chapter_title`, `location`, `text_quote`, `text_prefix`, `text_suffix`, `crop_rect_json`, `image_storage_key`, `note_markdown`, `created_at`, `updated_at` | 索引 `(user_id, book_id, created_at)`；同時承載文字劃線與 PDF 區域截圖筆記（`FR-05`, `FR-07`）。 |
+| `annotations` | `id` (PK), `user_id` (FK), `book_id` (FK), `type` (`'highlight'\|'pdf_crop'`), `color_key`, `chapter_title`, `location`, `text_quote`, `text_prefix`, `text_suffix`, `crop_rect_json`, `image_storage_key`, `note_markdown`, `review_next_at` (規劃中), `review_interval_days` (規劃中), `review_archived` (規劃中), `created_at`, `updated_at` | 索引 `(user_id, book_id, created_at)`；同時承載文字劃線與 PDF 區域截圖筆記（`FR-05`, `FR-07`, `FR-12`）。 |
 | `reading_sessions` | `id` (PK), `user_id` (FK), `book_id` (FK), `started_at`, `ended_at`, `duration_seconds` | 索引 `(user_id, started_at)`；支撐今日／本週／本月／累計閱讀時間統計（`FR-03`）。 |
 | `export_templates` | `id` (PK), `user_id` (FK), `name`, `mode` (`'book_note'\|'atomic_card'`), `template_body`, `group_by` (`'chapter'\|'color'`), `image_path_prefix`, `is_default`, `created_at` | 儲存使用者自訂 Obsidian 匯出模板（`FR-09`）。 |
+| `ai_prompt_templates` *(規劃中)* | `id` (PK), `user_id` (FK), `name`, `system_prompt`, `user_prompt_template`, `scope`, `sort_order`, `created_at` | 儲存使用者自訂 AI Prompt 模板，供浮動工具列與側欄一鍵觸發（`FR-08`）。 |
+| `api_tokens` *(規劃中)* | `id` (PK), `user_id` (FK), `name`, `token_hash`, `last_used_at`, `created_at`, `revoked_at` | 儲存 Personal Access Token（PAT）雜湊，供 Obsidian Plugin 與自動化工具認證（`FR-09`）。 |
 
 ---
 
 ## 5. 關鍵子系統設計
 
 ### 5.1 認證與資安設計（Google OAuth + BYOK 加密）
-- **登入流**：採用標準 Authorization Code Flow + PKCE（`state` 與 `code_verifier` 存於短效 HttpOnly Cookie）。驗證成功後建立 `sessions` 紀錄，簽發 `HttpOnly; Secure; SameSite=Lax` Cookie。
+- **登入流**：Web 版採用標準 Authorization Code Flow + PKCE（`state` 與 `code_verifier` 存於短效 HttpOnly Cookie）。驗證成功後建立 `sessions` 紀錄，簽發 `HttpOnly; Secure; SameSite=Lax` Cookie。
+- **行動端與外部整合雙軌認證（規劃中）**：`auth-guard.ts` 擴充支援 `Authorization: Bearer <token>`（與 Web Cookie 並行）。行動端透過 ASWebAuthenticationSession（iOS）/ Chrome Custom Tabs（Android）完成 Google OAuth 後由 Deep Link（`siftleaf://auth/callback`）回傳並存入 Keychain / Keystore；Obsidian Plugin 則使用可隨時撤銷的雜湊 PAT（`api_tokens`）。
 - **多租戶授權守衛（Tenant Guard）**：所有業務 Service 方法簽章強制接收 `userId: string`，所有 SQL 查詢皆於 `WHERE` 條件鎖定 `eq(table.userId, userId)`，杜絕 IDOR 越權存取。
 - **BYOK 密鑰保護**：透過環境變數 `MASTER_ENCRYPTION_KEY`（32-byte）以 `crypto.createCipheriv('aes-256-gcm', ...)` 加密 API Key；API 回傳設定時僅回傳 `maskedKey`（例如 `sk-proj-...8a2f`），嚴禁回傳明文或寫入 Log。
 
@@ -139,6 +145,16 @@ erDiagram
   1. **形態 A（整書知識筆記）**：自動填入 YAML Frontmatter（`tags`, `area`, `source`, `progress`）、`領域：[[{{area}}]]`、`## 整書總結`、依章節或螢光筆語意分組的 Obsidian Callout（`> [!tip]`）＋個人心得＋PDF 截圖相對路徑 `![]({{image_path}})`、以及 `## 復盤與可拆成卡片的洞見`。
   2. **形態 B（原子卡片批次匯出）**：將使用者勾選的劃線／心得交由 AI 依 `Card.md` 結構（`tags`、`# {{title}}`、`## 核心觀點`、`## 延伸連結`、`## 來源`）生成多張草稿，前端可逐張檢視與微調文字後，一次打包多份 `.md` 與相關圖片成 `.zip`。
 - **圖片相對路徑規則**：預設前綴 `assets/{{book_slug}}/`，檔名採安全 slug（`fig-01.png`），解壓至 Obsidian Vault 後不須手動修改任何路徑即可直接顯示圖片。
+
+### 5.5 離線快取、同步與行動端架構（PWA + Capacitor 方案 A，規劃中）
+- **本地快取抽象 `LocalBookStorePort`**：
+  - Web / PWA：使用 IndexedDB 儲存已開啟書籍二進位（含 LRU 容量上限）與 `pending_mutations` 離線同步佇列。
+  - Mobile（Capacitor `apps/mobile`）：使用 `@capacitor/filesystem`（原生沙盒目錄，突破 WebView IndexedDB 限制）與 `@capacitor-community/sqlite` 儲存離線書庫與劃線佇列；恢復連線後依 `updatedAt` 採 Last-Write-Wins 冪等重放同步。
+- **行動端系統整合（M15.1–M15.4）**：
+  - **M15.1 殼層與認證**：初始化 `apps/mobile`、Bearer Auth、Deep Link OAuth、Safe Area 與 Status Bar 主題聯動。
+  - **M15.2 原生離線書庫**：切換 `LocalBookStorePort` 至 Filesystem + SQLite，支援離線下載與斷網同步。
+  - **M15.3 原生加值**：iOS Share Extension / Android Intent Filter（接收 URL / EPUB / PDF）、背景鎖屏 TTS 音訊與 Media Controls。
+  - **M15.4 發布**：Android 簽章 AAB/APK 與 iOS TestFlight 建置發布。
 
 ---
 
@@ -169,6 +185,10 @@ erDiagram
 | | `POST /api/ai/ocr` / `POST /api/ai/ocr-page` | 對 PDF 截圖筆記或單頁圖片執行 Vision AI OCR 文字辨識 |
 | **Obsidian Export** | `GET /api/export-templates` / `POST` / `PATCH /:id` / `DELETE /:id` | CRUD 自訂匯出模板 |
 | | `POST /api/books/:id/export` | 依所選形態（A 整書 / B 原子卡片）回傳 `.md` 或含圖片相對路徑的 `.zip` |
+| **Phase 2 擴充端點** *(規劃中)* | `POST /api/books/import-url` | 抓取並清洗網頁正文匯入 Inbox（含 SSRF 防護） |
+| | `GET/POST/PATCH/DELETE /api/ai/prompts` | CRUD 使用者自訂 AI Prompt 模板 |
+| | `GET/POST/DELETE /api/tokens` / `GET /api/sync/obsidian?since=` | PAT 簽發撤銷與 Obsidian Plugin 增量同步 |
+| | `GET /api/review/daily` / `POST /api/review/:annotationId` | Daily Review 每日推送與 SM-2 間隔重複狀態更新 |
 
 ---
 
@@ -183,11 +203,12 @@ siftleaf/
 │   ├── 04-TEST-PLAN.md
 │   └── 05-GIT-WORKFLOW.md
 ├── packages/
-│   └── shared/                     # 前後端共用純函式與型別（最高 TDD 覆蓋率目標）
-│       └── src/
-│           ├── schemas/            # Zod API & Domain Schemas
-│           ├── obsidian/           # 模板渲染引擎、slugify、相對路徑產生器
-│           └── constants/          # 預設主題、4 色 Accent、5 色語意螢光筆
+│   ├── shared/                     # 前後端共用純函式與型別（最高 TDD 覆蓋率目標）
+│   │   └── src/
+│   │       ├── schemas/            # Zod API & Domain Schemas
+│   │       ├── obsidian/           # 模板渲染引擎、slugify、相對路徑產生器
+│   │       └── constants/          # 預設主題、4 色 Accent、5 色語意螢光筆
+│   └── obsidian-plugin/            # (規劃中) Obsidian 自動背景同步外掛
 ├── apps/
 │   ├── api/                        # Node.js + Fastify + Drizzle SQLite 後端
 │   │   └── src/
@@ -196,17 +217,18 @@ siftleaf/
 │   │       ├── infra/              # Adapters（Turso/SQLite, R2/LocalDisk, OpenAI/Gemini/Claude）
 │   │       ├── routes/             # Fastify HTTP Routes + Auth Middleware
 │   │       └── db/                 # Drizzle Schema & Migrations
-│   └── web/                        # React + Vite + Tailwind CSS v4 前端
-│       └── src/
-│           ├── design-system/      # CSS Token Variables + 基礎元件（Button, Badge, Kbd...）
-│           ├── features/
-│           │   ├── library/        # 書庫、上傳、狀態與標籤篩選
-│           │   ├── reader/         # Focus Layout、EPUB Engine、PDF Engine + Crop、快捷鍵
-│           │   ├── annotations/    # HighlightToolbar、側欄筆記、整書總結
-│           │   ├── ai/             # AI 助手側欄、SSE 串流、BYOK 設定
-│           │   ├── export/         # Obsidian 雙形態匯出彈窗與即時預覽
-│           │   └── stats/          # 閱讀時間與進度統計儀表板
-│           └── lib/                # API Client、Session Guard
+│   ├── web/                        # React + Vite + Tailwind CSS v4 前端
+│   │   └── src/
+│   │       ├── design-system/      # CSS Token Variables + 基礎元件（Button, Badge, Kbd...）
+│   │       ├── features/
+│   │       │   ├── library/        # 書庫、上傳、狀態與標籤篩選
+│   │       │   ├── reader/         # Focus Layout、EPUB Engine、PDF Engine + Crop、快捷鍵
+│   │       │   ├── annotations/    # HighlightToolbar、側欄筆記、整書總結
+│   │       │   ├── ai/             # AI 助手側欄、SSE 串流、BYOK 設定
+│   │       │   ├── export/         # Obsidian 雙形態匯出彈窗與即時預覽
+│   │       │   └── stats/          # 閱讀時間與進度統計儀表板
+│   │       └── lib/                # API Client、Session Guard
+│   └── mobile/                     # (規劃中) Capacitor 行動端 App（iOS / Android）
 ├── package.json
 └── pnpm-workspace.yaml
 ```
