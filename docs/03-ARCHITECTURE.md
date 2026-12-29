@@ -124,6 +124,7 @@ erDiagram
 
 ### 5.2 檔案上傳與 PDF Range 串流機制
 - **上傳限制**：後端驗證 MIME Type 與 Magic Bytes（EPUB 為 ZIP `PK..` 含 `mimetype`；PDF 為 `%PDF-`）且單檔 `≤ 100MB`，避免惡意檔案或超限檔案。
+- **前端批量上傳佇列（Bounded Concurrency）**：沿用既有單檔 `POST /api/books` 端點，前端採限流並發佇列（`CONCURRENCY = 2`）透過 `XMLHttpRequest`（`upload.onprogress`）回報單檔即時上傳百分比進度；於送出前執行前端預檢（副檔名、100MB 上限、佇列去重）與既有書庫重複書籍阻擋檢查，批次完成後保留彈窗顯示每本上傳狀態與結果摘要（失敗時支援一鍵重試），同時避免單一大請求造成伺服器記憶體溢位（OOM），且上傳過程不提前觸發閱讀器背景檔案下載。
 - **受保護檔案存取**：前端不直接存取公開 R2 URL，而是請求 `GET /api/books/:id/file`（驗證 `user_id` 後，由後端轉發 `Range` Header 串流 R2 物件，或核發短效 5 分鐘 Presigned URL）。PDF.js 自動利用 `Accept-Ranges: bytes` 僅拉取當前閱讀頁所需之位元組區塊。
 - **PDF 區域截圖與劃線定位**：
   - 使用者在前端 Canvas 拖曳框選區域 → 前端於高 DPI 離屏 Canvas 裁切出 PNG Blob → `POST /api/books/:id/annotations/crop`（`multipart/form-data`，附帶 `page`, `cropRect`, `colorKey`, `noteMarkdown`）→ 後端存至 R2 `users/{userId}/crops/{annotationId}.png` 並寫入 `annotations`。

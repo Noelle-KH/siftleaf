@@ -27,7 +27,7 @@ import {
 } from "./features/export/ObsidianExportModal";
 import { LibraryView } from "./features/library/LibraryView";
 import { UploadBookModal } from "./features/library/UploadBookModal";
-import { useBooks } from "./features/library/useBooks";
+import { useBooks, type UploadBookPayload } from "./features/library/useBooks";
 import { parseEpubToChapters, revokeEpubObjectUrls } from "./features/reader/epubParser";
 import { convertPdfToTextChapters, PdfReaderCanvas } from "./features/reader/PdfReaderCanvas";
 import { ReaderShell } from "./features/reader/ReaderShell";
@@ -122,6 +122,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const [globalNotes, setGlobalNotes] = useState<GlobalNoteItem[]>([]);
   const [exportTemplates, setExportTemplates] = useState<ExportTemplateItem[]>([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [pendingUploadFiles, setPendingUploadFiles] = useState<File[]>([]);
   const [showExportModal, setShowExportModal] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [activeChapterObj, setActiveChapterObj] = useState<BookChapterContent | null>(null);
@@ -360,7 +361,12 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
 
   // Parse uploaded EPUB chapters (with local LRU cache) and revoke Blob URLs cleanly on switch/unmount
   useEffect(() => {
-    if (skipInitialFetch || !activeBookId || activeBookFormat !== "epub") {
+    if (
+      skipInitialFetch ||
+      activeTab !== "reader" ||
+      !activeBookId ||
+      activeBookFormat !== "epub"
+    ) {
       setEpubChapters(null);
       return;
     }
@@ -376,7 +382,13 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
           });
           if (!res.ok || cancelled) return;
           epubBuffer = await res.arrayBuffer();
-          void bookCache.put(activeBookId, activeBookFileSize || epubBuffer.byteLength, epubBuffer);
+          if (epubBuffer.byteLength > 0) {
+            void bookCache.put(
+              activeBookId,
+              activeBookFileSize || epubBuffer.byteLength,
+              epubBuffer,
+            );
+          }
         }
         if (cancelled) return;
         const parsed = await parseEpubToChapters(epubBuffer);
@@ -396,20 +408,10 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
       cancelled = true;
       revokeEpubObjectUrls(loadedChapters);
     };
-  }, [activeBookId, activeBookFormat, activeBookFileSize, skipInitialFetch]);
+  }, [activeTab, activeBookId, activeBookFormat, activeBookFileSize, skipInitialFetch]);
 
-  const handleUploadBook = async (payload: {
-    file: File;
-    title: string;
-    author: string;
-    area?: string;
-    tags?: string[];
-    cover?: Blob;
-    totalPages?: number;
-  }) => {
-    const createdId = await uploadBook(payload);
-    if (createdId) setSelectedBookId(createdId);
-    return createdId;
+  const handleUploadBook = async (payload: UploadBookPayload) => {
+    return uploadBook(payload);
   };
 
   const handleUpdatePreferences = async (patch: UpdatePreferencesInput) => {
@@ -819,15 +821,6 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             </button>
           </div>
 
-          <UploadBookModal
-            isOpen={showUploadModal}
-            onClose={() => setShowUploadModal(false)}
-            onUpload={handleUploadBook}
-            onOpenBook={(bookId) => void handleOpenBook(bookId)}
-            presetAreas={preferences.presetAreas}
-            presetTags={preferences.presetTags}
-          />
-
           <LibraryView
             books={books}
             onOpenBook={(bookId) => void handleOpenBook(bookId)}
@@ -835,11 +828,31 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             onEditBook={(bookId, patch) => void updateBook(bookId, patch)}
             onDeleteBook={(bookId) => void handleDeleteBook(bookId)}
             onUploadClick={() => setShowUploadModal(true)}
+            onDropFiles={
+              showUploadModal
+                ? undefined
+                : (files) => {
+                    setPendingUploadFiles(files);
+                    setShowUploadModal(true);
+                  }
+            }
             presetAreas={preferences.presetAreas}
             presetTags={preferences.presetTags}
           />
         </main>
       )}
+
+      <UploadBookModal
+        isOpen={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        onUpload={handleUploadBook}
+        onOpenBook={(bookId) => void handleOpenBook(bookId)}
+        presetAreas={preferences.presetAreas}
+        presetTags={preferences.presetTags}
+        existingBooks={books}
+        initialFiles={pendingUploadFiles}
+        onConsumeInitialFiles={() => setPendingUploadFiles([])}
+      />
 
       {activeTab === "reader" && (
         <ReaderShell

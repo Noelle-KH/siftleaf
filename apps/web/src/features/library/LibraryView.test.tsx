@@ -201,4 +201,27 @@ describe("LibraryView", () => {
     fireEvent.click(screen.getByRole("button", { name: "清單" }));
     expect(screen.queryByTestId("library-grid")).not.toBeInTheDocument();
   });
+
+  it("shows drop overlay on dragOver and forwards dropped files to onDropFiles", () => {
+    const onDropFiles = vi.fn();
+    render(
+      <LibraryView
+        books={SAMPLE_BOOKS}
+        onOpenBook={vi.fn()}
+        onChangeStatus={vi.fn()}
+        onDropFiles={onDropFiles}
+      />,
+    );
+
+    const section = screen.getByTestId("library-drop-section");
+    const file1 = new File(["%PDF-1.7"], "A.pdf", { type: "application/pdf" });
+    const file2 = new File(["PK\x03\x04"], "B.epub", { type: "application/epub+zip" });
+
+    fireEvent.dragEnter(section, { dataTransfer: { types: ["Files"], files: [file1, file2] } });
+    expect(screen.getByTestId("library-drop-overlay")).toBeInTheDocument();
+
+    fireEvent.drop(section, { dataTransfer: { types: ["Files"], files: [file1, file2] } });
+    expect(onDropFiles).toHaveBeenCalledWith([file1, file2]);
+    expect(screen.queryByTestId("library-drop-overlay")).not.toBeInTheDocument();
+  });
 });

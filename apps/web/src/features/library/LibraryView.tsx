@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import { BOOK_STATUSES, type Book, type BookFormat, type BookStatus } from "@siftleaf/shared";
 import { apiUrl } from "../../lib/api";
 
@@ -16,6 +16,7 @@ export interface LibraryViewProps {
   onEditBook?: (bookId: string, patch: BookMetadataPatch) => void;
   onDeleteBook?: (bookId: string) => void;
   onUploadClick?: () => void;
+  onDropFiles?: (files: File[]) => void;
   presetAreas?: readonly string[];
   presetTags?: readonly string[];
 }
@@ -53,9 +54,12 @@ export function LibraryView({
   onEditBook,
   onDeleteBook,
   onUploadClick,
+  onDropFiles,
   presetAreas = [],
   presetTags = [],
 }: LibraryViewProps) {
+  const dragDepthRef = useRef(0);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [activeStatus, setActiveStatus] = useState<LibraryFilter>("inbox");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
   const [activeTag, setActiveTag] = useState<string | null>(null);
@@ -132,8 +136,65 @@ export function LibraryView({
     setEditTags(book.tags.join(", "));
   };
 
+  const handleSectionDragEnter = (e: DragEvent<HTMLElement>) => {
+    if (!onDropFiles) return;
+    const types = Array.from(e.dataTransfer?.types ?? []);
+    if (types.length > 0 && !types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleSectionDragOver = (e: DragEvent<HTMLElement>) => {
+    if (!onDropFiles) return;
+    const types = Array.from(e.dataTransfer?.types ?? []);
+    if (types.length > 0 && !types.includes("Files")) return;
+    e.preventDefault();
+  };
+
+  const handleSectionDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!onDropFiles) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleSectionDrop = (e: DragEvent<HTMLElement>) => {
+    if (!onDropFiles) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length > 0) {
+      onDropFiles(files);
+    }
+  };
+
   return (
-    <section className="space-y-4">
+    <section
+      data-testid="library-drop-section"
+      onDragEnter={handleSectionDragEnter}
+      onDragOver={handleSectionDragOver}
+      onDragLeave={handleSectionDragLeave}
+      onDrop={handleSectionDrop}
+      className="relative space-y-4"
+    >
+      {isDraggingFiles && (
+        <div
+          data-testid="library-drop-overlay"
+          className="absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed pointer-events-none"
+          style={{
+            backgroundColor: "var(--accent-subtle)",
+            borderColor: "var(--accent-primary)",
+            borderRadius: "var(--radius-md)",
+            color: "var(--accent-primary)",
+          }}
+        >
+          <p className="text-sm font-medium">放開以上傳 EPUB / PDF 書籍</p>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" className="flex flex-wrap gap-2">
           {FILTER_TABS.map((status) => (

@@ -302,6 +302,7 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await badDialog.getByRole("button", { name: "確認上傳" }).click();
     await expect(page.getByText(/上傳失敗：INVALID_FILE_FORMAT/)).toBeVisible();
     await expect(page.locator("li", { hasText: "Broken-Fake" })).toHaveCount(0);
+    await badDialog.getByRole("button", { name: "關閉上傳彈窗" }).click();
 
     // 2. Upload real 2-page PDF
     await page.getByRole("button", { name: /\+ 上傳 EPUB \/ PDF/i }).click();

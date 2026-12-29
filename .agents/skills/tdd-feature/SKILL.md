@@ -18,6 +18,7 @@ Follow this procedure for every feature, milestone task, or bug fix to satisfy `
 - Check the relevant `FR-xx` acceptance criteria in `docs/01-PRD.md` and the Requirement Traceability Matrix (RTM) in `docs/04-TEST-PLAN.md`.
 - Check database tables, Ports/Adapters boundaries, and REST API contracts in `docs/03-ARCHITECTURE.md`.
 - For UI work, check tokens/breakpoints in `docs/02-DESIGN-SPEC.md` (and load `figma-design-to-code` if pulling from Figma).
+- **Docs-First Sync**: if the requested feature or behavior change is not yet captured in the living SSOT specs, update `docs/01-PRD.md` (add unchecked `[ ]` AC), `docs/03-ARCHITECTURE.md`, and `docs/04-TEST-PLAN.md` (RTM cases) **before** writing failing tests in Step 2 (Red), then check off `[x]` in Step 5 once verified.
 - Confirm you are on an appropriate feature/fix branch (`feat/<scope>` or `fix/<scope>`), not committing half-finished work directly to `main`.
 
 ### 2. Red — Write Failing Tests First
@@ -26,6 +27,7 @@ Follow this procedure for every feature, milestone task, or bug fix to satisfy `
   - **Unit (Vitest)**: `packages/shared` (Zod schemas, Obsidian template renderer, YAML escaping, slugify, coordinate normalization, TextQuote fallback), AES-256-GCM crypto/masking, idle timer, Map-Reduce chunker.
   - **Integration (Vitest + `fastify.inject()` + SQLite `:memory:`)**: HTTP contracts, auth/session cookies, **cross-tenant IDOR (`User B` vs `User A` → `404`/`403`)**, Magic Bytes & 100MB upload limits, `206 Partial Content` Range streaming, SSE `[DONE]` framing, `.zip` unpack verification.
   - **UI Component (Vitest + React Testing Library + jsdom)**: Theme/Accent token switching, Focus Mode defaults, keyboard shortcuts (including disabled-in-input guard), HighlightToolbar, ObsidianExportModal.
+  - **E2E (Playwright)**: For every new or significantly changed user-facing workflow, add an end-to-end spec in `e2e/` exercising real browser + real API + real storage.
 - Inject fakes (`InMemoryStorage`, `FakeAiProvider`, `FakeOAuthVerifier`)—zero real network calls.
 - Run the targeted test command (e.g., `pnpm --filter <pkg> test <file>`) and **verify it fails** for the expected missing behavior.
 
@@ -52,6 +54,7 @@ Run full workspace checks before committing:
   - `pnpm lint`
   - `pnpm test`
   - `pnpm test:coverage` (when completing a module or milestone)
+  - `pnpm test:e2e` (required before offering local dev verification or merging any user-facing feature/fix)
 - Before merging any Milestone or UI-changing feature branch into `main`:
   - You MUST execute the `milestone-release` skill (`pnpm test:coverage`, `pnpm test:e2e`, local dev server live verification on the feature branch, living docs sync, and preserving merged branches — never deleting merged branches).
 

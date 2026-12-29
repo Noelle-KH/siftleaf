@@ -12,6 +12,7 @@ Always consult the relevant PDLC document before designing or changing behavior:
 - **Test Strategy, Coverage Gates & Milestones (M0–M5)**: `docs/04-TEST-PLAN.md`
 - **Git Flow, Commits & Release Policy**: `docs/05-GIT-WORKFLOW.md`
 - **Living Document Rule**: keep `docs/01-PRD.md`, `docs/02-DESIGN-SPEC.md`, and `docs/03-ARCHITECTURE.md` as unified living SSOT specs—merge new requirements directly into their proper sections instead of appending version-tagged addenda; track version history in `CHANGELOG.md` and phased milestones in `docs/04-TEST-PLAN.md`.
+- **Docs-First Rule**: before implementing any new feature, user-facing behavior change, or architecture adjustment, update the relevant living SSOT documents (`docs/01-PRD.md` with unchecked `[ ]` AC, `docs/03-ARCHITECTURE.md`, `docs/04-TEST-PLAN.md`, and `docs/02-DESIGN-SPEC.md` if tokens/UI patterns change) first; check off `[x]` in `docs/01-PRD.md` only after all tests and quality gates pass.
 
 ## 2. Non-Negotiable TDD Rules
 
@@ -19,6 +20,7 @@ Always consult the relevant PDLC document before designing or changing behavior:
 - **100% external dependency isolation in tests**: never call real Google OAuth, LLM APIs, Cloudflare R2, or remote Turso in automated tests. Always inject fakes (`InMemoryStorage`, `FakeAiProvider`, `FakeOAuthVerifier`) and SQLite `:memory:` via Ports.
 - Never use `.skip` to bypass failing tests, and never write hollow assertions (e.g., `expect(res).toBeDefined()` alone) for core logic.
 - Activate the `tdd-feature` skill whenever implementing a feature, milestone task, or bug fix.
+- **E2E Verification Gate for User-Facing Features**: every new or significantly changed user-facing workflow MUST include a Playwright E2E test in `e2e/` exercising the real browser + real API + real storage end-to-end, and `pnpm test:e2e` MUST pass before offering local dev verification or merging.
 
 ## 3. Architecture & Security Invariants
 
@@ -41,7 +43,7 @@ Always consult the relevant PDLC document before designing or changing behavior:
 ## 5. Git & Quality Gates
 
 - Use **GitHub Flow** (`feat/<scope>`, `fix/<scope>`, `docs/<scope>`, `refactor/<scope>`, `chore/<scope>`) and **Conventional Commits** (`<type>(<scope>): <subject>`).
-- Never commit red tests or broken builds. Before committing, ensure `pnpm typecheck`, `pnpm lint`, and `pnpm test` pass.
+- Never commit red tests or broken builds. Before committing, ensure `pnpm typecheck`, `pnpm lint`, and `pnpm test` pass (plus `pnpm test:e2e` for user-facing changes).
 - **Milestone Pre-Merge Sequence** (complete on the feature branch _before_ merging into `main`):
   1. Run all automated gates: `pnpm typecheck`, `pnpm lint`, `pnpm test:coverage`, and `pnpm test:e2e`.
   2. Offer local dev server verification on the feature branch when UI/UX changes are involved; fix any findings with TDD regression tests on the same branch.
