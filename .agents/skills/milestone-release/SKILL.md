@@ -33,7 +33,7 @@ For every UI/feature Milestone, also run Playwright E2E tests (`pnpm test:e2e`, 
 
 ### 1.5 Local User Verification (Still on Feature Branch)
 
-- When a Milestone includes user-facing UI/UX changes, offer local dev server verification on the feature branch _before_ merging into `main`.
+- When a Milestone includes user-facing UI/UX changes, offer local dev server verification on the feature branch _before_ merging into `main`. On Windows, start API (`pnpm --filter @siftleaf/api dev`) and Web (`pnpm --filter @siftleaf/web dev -- --host 127.0.0.1`) separately and verify both return HTTP `200` before handing off.
 - Fix any findings with TDD regression tests on the same feature branch, then shut down local servers before proceeding.
 
 ### 2. Audit Security, Hygiene & Milestone Scope

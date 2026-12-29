@@ -28,7 +28,7 @@
 | **Unit Tests（單元測試）** | ~65% | **Vitest**（純 Node.js，毫秒級） | `packages/shared`（Obsidian 模板渲染、YAML 轉義、slugify、相對路徑、Zod 驗證、PDF 歸一化座標換算、EPUB TextQuote 匹配）、AES-256-GCM 加密／遮罩、閱讀閒置時間計算、AI Map-Reduce 分塊策略。 |
 | **Integration Tests（整合測試）** | ~25% | **Vitest + `fastify.inject()` + Drizzle SQLite `:memory:`** | 完整 HTTP API 契約、Google OAuth Session Cookie、**多租戶 `user_id` 越權防護（IDOR）**、檔案 Magic Bytes 與 100MB 上限驗證、HTTP Range Request 串流、SSE Streaming 回應格式、Obsidian `.zip` 壓縮檔內容結構解包驗證。 |
 | **UI Component Tests（前端元件測試）** | ~7% | **Vitest + React Testing Library + jsdom** | Design System 主題（Light/Dark/Sepia）與 4 色 Accent 切換、桌面快捷鍵（含輸入框焦點時停用防衝突）、`HighlightToolbar` 互動、`ObsidianExportModal` 雙形態切換與即時預覽。 |
-| **E2E Tests（端對端測試）** | ~3% | **Playwright**（Desktop `1440×900` + Mobile `390×844`） | 關鍵使用者旅程（登入 → 上傳 EPUB/PDF → 極致專注閱讀與展開側欄 → 劃線／PDF 截圖 → AI 輔助 → Obsidian 匯出下載）。 |
+| **E2E Tests（端對端測試）** | ~3% | **Playwright**（Desktop `1440×900` + Mobile `390×844`） | 關鍵使用者旅程（登入 → 上傳 EPUB/PDF → 極致專注閱讀與展開側欄 → 劃線／PDF 截圖 → AI 輔助 → Obsidian 匯出下載）；透過 `e2e/clean-tmp.mjs` 與獨立 `e2e-tmp.db` / `e2e-tmp-storage/` 執行隔離測試，確保不污染開發者本地書庫。 |
 
 ---
 

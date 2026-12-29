@@ -20,7 +20,7 @@ Always consult the relevant PDLC document before designing or changing behavior:
 - **100% external dependency isolation in tests**: never call real Google OAuth, LLM APIs, Cloudflare R2, or remote Turso in automated tests. Always inject fakes (`InMemoryStorage`, `FakeAiProvider`, `FakeOAuthVerifier`) and SQLite `:memory:` via Ports.
 - Never use `.skip` to bypass failing tests, and never write hollow assertions (e.g., `expect(res).toBeDefined()` alone) for core logic.
 - Activate the `tdd-feature` skill whenever implementing a feature, milestone task, or bug fix.
-- **E2E Verification Gate for User-Facing Features**: every new or significantly changed user-facing workflow MUST include a Playwright E2E test in `e2e/` exercising the real browser + real API + real storage end-to-end, and `pnpm test:e2e` MUST pass before offering local dev verification or merging.
+- **E2E Verification Gate for User-Facing Features**: every new or significantly changed user-facing workflow MUST include a Playwright E2E test in `e2e/` exercising the real browser + real API + real storage end-to-end, and `pnpm test:e2e` MUST pass before offering local dev verification or merging. For modal/UI changes, verify full-viewport backdrop bounds, long-text truncation (`truncate` + `shrink-0`), and real `DataTransfer` drag-and-drop where applicable. Playwright E2E runs against an isolated DB/storage (`e2e-tmp.db` / `e2e-tmp-storage/`) so it never pollutes `local.db`.
 
 ## 3. Architecture & Security Invariants
 
@@ -46,6 +46,6 @@ Always consult the relevant PDLC document before designing or changing behavior:
 - Never commit red tests or broken builds. Before committing, ensure `pnpm typecheck`, `pnpm lint`, and `pnpm test` pass (plus `pnpm test:e2e` for user-facing changes).
 - **Milestone Pre-Merge Sequence** (complete on the feature branch _before_ merging into `main`):
   1. Run all automated gates: `pnpm typecheck`, `pnpm lint`, `pnpm test:coverage`, and `pnpm test:e2e`.
-  2. Offer local dev server verification on the feature branch when UI/UX changes are involved; fix any findings with TDD regression tests on the same branch.
+  2. Offer local dev server verification on the feature branch when UI/UX changes are involved (on Windows, start API `pnpm --filter @siftleaf/api dev` and Web `pnpm --filter @siftleaf/web dev -- --host 127.0.0.1` separately and verify both return HTTP `200` before handing off); fix any findings with TDD regression tests on the same branch.
   3. Sync living docs on the same branch (`docs/01-PRD.md` AC checkboxes, `docs/04-TEST-PLAN.md` milestone status, `CHANGELOG.md`, and `README.md` if applicable).
   4. Merge `--no-ff` into `main`, then push (and cut a SemVer tag via `milestone-release` when releasing a version).
