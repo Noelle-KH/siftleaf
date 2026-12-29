@@ -54,7 +54,7 @@
 | PRD 編號 | 測試層級 | 關鍵測試案例（涵蓋正常流與邊界／異常流） |
 |---|---|---|
 | **FR-01 認證與安全** | Unit + Integration | • 未登入請求受保護端點一律回傳 `401`<br>• Google OAuth PKCE `state` 不符拒絕登入<br>• **跨租戶隔離**：User B 嘗試 `GET/PATCH/DELETE` User A 的書籍、檔案、劃線、截圖與模板一律回傳 `404/403`<br>• BYOK Key 加密後解密還原一致；錯誤 `auth_tag` 解密拋錯；`GET /api/ai/config` 僅回傳遮罩字串絕不含明文 |
-| **FR-02 書庫管理** | Integration | • 合法 EPUB / PDF 上傳成功並寫入 `Inbox`<br>• 副檔名偽造（Magic Bytes 不符）或單檔 > 100MB 回傳 `400 / 413`<br>• `Inbox ↔ Later ↔ Archive` 狀態流轉與多標籤篩選正確<br>• 刪除書籍時同步刪除 `StoragePort` 中的原檔與所有截圖 |
+| **FR-02 書庫管理** | Integration + Unit + Component + E2E | • 合法 EPUB / PDF 上傳成功並寫入 `Inbox`<br>• 副檔名偽造（Magic Bytes 不符）或單檔 > 100MB 回傳 `400 / 413`<br>• `Inbox ↔ Later ↔ Archive` 狀態流轉與多標籤篩選正確<br>• 刪除書籍時同步刪除 `StoragePort` 中的原檔與所有截圖<br>• **批量上傳佇列**：驗證前端預檢（格式 / 100MB / 佇列去重）、既有書庫重複書籍阻擋、XHR `upload.onprogress` 百分比回報、並發上限 `CONCURRENCY = 2`、批次完成保留摘要彈窗、書庫頁拖放觸發、部分失敗重試流程，以及 `e2e/batch-upload.spec.ts` 真實瀏覽器多書上傳與開書驗證 |
 | **FR-03 進度與統計** | Unit + Integration | • `PUT /api/books/:id/progress` 儲存 CFI／頁碼並限制百分比在 `0..100`<br>• 閱讀計時器單元測試：頁籤隱藏或閒置 > 2 分鐘自動暫停不重複計時<br>• `GET /api/stats` 正確彙總今日／本週／本月／累計時長與完讀數 |
 | **FR-04 EPUB 引擎** | Unit + Component | • CFI 失效時以 `text_prefix + text_quote + text_suffix` 精準回退定位<br>• 分頁／連續捲動模式切換保持進度位置<br>• 書內全文搜尋回傳正確章節與前後文摘要 |
 | **FR-05 PDF 引擎與截圖** | Unit + Integration | • `GET /api/books/:id/file` 正確回應 `206 Partial Content` 與 `Content-Range`<br>• 歸一化截圖座標 `[0..1]` 在不同縮放倍率（1440px vs 390px）換算誤差 < 1px<br>• `POST /api/books/:id/annotations/crop` 拒絕非圖片檔並正確綁定 `image_storage_key` |

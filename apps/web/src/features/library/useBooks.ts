@@ -8,47 +8,122 @@ const STATUS_DISPLAY: Record<BookStatus, string> = {
   archive: "Archive",
 };
 
+export interface UploadBookPayload {
+  file: File;
+  title: string;
+  author: string;
+  area?: string;
+  tags?: string[];
+  cover?: Blob;
+  totalPages?: number;
+  onProgress?: (percent: number) => void;
+}
+
+export type UploadBookResult = { ok: true; book: Book } | { ok: false; error: string };
+
+function buildUploadFormData(payload: UploadBookPayload): FormData {
+  const formData = new FormData();
+  formData.append("file", payload.file);
+  formData.append("title", payload.title);
+  if (payload.author) formData.append("author", payload.author);
+  if (payload.area) formData.append("area", payload.area);
+  if (payload.tags && payload.tags.length > 0) {
+    formData.append("tags", JSON.stringify(payload.tags));
+  }
+  if (payload.cover) {
+    formData.append("cover", payload.cover, "cover.png");
+  }
+  if (typeof payload.totalPages === "number" && payload.totalPages > 0) {
+    formData.append("totalPages", String(payload.totalPages));
+  }
+  return formData;
+}
+
+function uploadViaXhr(
+  formData: FormData,
+  onProgress: (percent: number) => void,
+): Promise<{ status: number; bodyText: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", apiUrl("/api/books"));
+    xhr.withCredentials = true;
+
+    xhr.upload?.addEventListener("progress", (e) => {
+      if (e.lengthComputable && e.total > 0) {
+        onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+      }
+    });
+
+    xhr.addEventListener("load", () => {
+      resolve({ status: xhr.status, bodyText: xhr.responseText ?? "" });
+    });
+
+    xhr.addEventListener("error", () => {
+      reject(new Error("網路連線異常，請重試"));
+    });
+
+    xhr.addEventListener("abort", () => {
+      reject(new Error("上傳已取消"));
+    });
+
+    xhr.send(formData);
+  });
+}
+
 export function useBooks(onStatusMessage: (msg: string) => void) {
   const [books, setBooks] = useState<Book[]>([]);
 
   const uploadBook = useCallback(
-    async (payload: {
-      file: File;
-      title: string;
-      author: string;
-      area?: string;
-      tags?: string[];
-      cover?: Blob;
-      totalPages?: number;
-    }): Promise<string | void> => {
-      const formData = new FormData();
-      formData.append("file", payload.file);
-      formData.append("title", payload.title);
-      if (payload.author) formData.append("author", payload.author);
-      if (payload.area) formData.append("area", payload.area);
-      if (payload.tags && payload.tags.length > 0) {
-        formData.append("tags", JSON.stringify(payload.tags));
-      }
-      if (payload.cover) {
-        formData.append("cover", payload.cover, "cover.png");
-      }
-      if (typeof payload.totalPages === "number" && payload.totalPages > 0) {
-        formData.append("totalPages", String(payload.totalPages));
+    async (payload: UploadBookPayload): Promise<UploadBookResult> => {
+      const formData = buildUploadFormData(payload);
+
+      if (payload.onProgress && typeof XMLHttpRequest !== "undefined") {
+        try {
+          const { status, bodyText } = await uploadViaXhr(formData, payload.onProgress);
+          if (status >= 200 && status < 300) {
+            payload.onProgress(100);
+            const created = JSON.parse(bodyText) as Book;
+            setBooks((prev) => [created, ...prev]);
+            onStatusMessage(`已上傳：${created.title}`);
+            return { ok: true, book: created };
+          }
+          let errMsg = `HTTP ${status}`;
+          try {
+            const parsed = JSON.parse(bodyText) as { error?: string };
+            if (parsed.error) errMsg = parsed.error;
+          } catch {
+            // Keep HTTP status fallback
+          }
+          onStatusMessage(`上傳失敗：${errMsg}`);
+          return { ok: false, error: errMsg };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "網路連線異常，請重試";
+          onStatusMessage(`上傳失敗：${message}`);
+          return { ok: false, error: message };
+        }
       }
 
-      const res = await fetch(apiUrl("/api/books"), {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      if (res.ok) {
-        const created = (await res.json()) as Book;
-        setBooks((prev) => [created, ...prev]);
-        onStatusMessage(`已上傳：${created.title}`);
-        return created.id;
+      try {
+        const res = await fetch(apiUrl("/api/books"), {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        });
+        if (res.ok) {
+          const created = (await res.json()) as Book;
+          setBooks((prev) => [created, ...prev]);
+          onStatusMessage(`已上傳：${created.title}`);
+          return { ok: true, book: created };
+        }
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        const message = err.error ?? `HTTP ${res.status}`;
+        onStatusMessage(`上傳失敗：${message}`);
+        return { ok: false, error: message };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "網路連線異常，請重試";
+        onStatusMessage(`上傳失敗：${message}`);
+        return { ok: false, error: message };
       }
-      const err = (await res.json()) as { error?: string };
-      onStatusMessage(`上傳失敗：${err.error ?? res.status}`);
     },
     [onStatusMessage],
   );

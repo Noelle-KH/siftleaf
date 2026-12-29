@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **多檔批量上傳與即時進度追蹤**（`uploadQueue.ts`、`useBooks.ts`、`UploadBookModal.tsx`、`LibraryView.tsx`、`e2e/batch-upload.spec.ts`）：
+  - 上傳彈窗支援多選與拖放累加檔案，書庫頁亦支援直接拖放檔案開啟上傳彈窗並自動帶入佇列。
+  - 依選取數量自適應單檔／批次介面：批次模式支援共用領域／標籤、就地微調各書書名、移除單項與背景解析 EPUB 中繼資料。
+  - 前端預檢（副檔名、100MB 上限、佇列去重）與既有書庫重複書籍阻擋（忽略大小寫書名或同格式＋檔案大小比對，統一顯示精簡「重複書籍・已阻擋」標籤與懸停書名提示）。
+  - 採限流並發（`CONCURRENCY = 2`）呼叫 `POST /api/books` 與 `XMLHttpRequest` `upload.onprogress` 單檔即時進度條；批次完成後保留彈窗顯示結果摘要直至點擊「完成並關閉」，失敗時支援一鍵重試失敗項目。
+- **開發規範強化**（`AGENTS.md`、`.agents/skills/tdd-feature/SKILL.md`）：新增 Docs-First Rule 與使用者操作流程必備 Playwright E2E 驗證閘道。
+
+### Fixed
+- 修正 `UploadBookModal` 渲染於 `space-y-6` 容器內導致全螢幕遮罩底部出現 24px 破板的問題，並強化整個彈窗區域與遮罩的拖放事件處理。
+- 修正批量上傳期間 `selectedBookId` 變動觸發書庫頁背景搶下載 EPUB 的競態條件，並於彈窗關閉時完整重設佇列狀態。
+
 ## [1.5.0] - 2026-12-20
 
 ### Added
