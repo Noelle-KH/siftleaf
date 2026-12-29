@@ -19,6 +19,7 @@ Follow this procedure for every feature, milestone task, or bug fix to satisfy `
 - Check database tables, Ports/Adapters boundaries, and REST API contracts in `docs/03-ARCHITECTURE.md`.
 - For UI work, check tokens/breakpoints in `docs/02-DESIGN-SPEC.md` (and load `figma-design-to-code` if pulling from Figma).
 - **Docs-First Sync**: if the requested feature or behavior change is not yet captured in the living SSOT specs, update `docs/01-PRD.md` (add unchecked `[ ]` AC), `docs/03-ARCHITECTURE.md`, and `docs/04-TEST-PLAN.md` (RTM cases) **before** writing failing tests in Step 2 (Red), then check off `[x]` in Step 5 once verified.
+- **Boundary Alignment for Guardrails & Async Flows**: before coding any validation/guardrail or batch/async workflow, explicitly align on (a) guardrail behavior (hard block vs non-blocking warning) and (b) post-completion UI state (keep summary open vs auto-close).
 - Confirm you are on an appropriate feature/fix branch (`feat/<scope>` or `fix/<scope>`), not committing half-finished work directly to `main`.
 
 ### 2. Red — Write Failing Tests First
@@ -54,7 +55,8 @@ Run full workspace checks before committing:
   - `pnpm lint`
   - `pnpm test`
   - `pnpm test:coverage` (when completing a module or milestone)
-  - `pnpm test:e2e` (required before offering local dev verification or merging any user-facing feature/fix)
+  - `pnpm test:e2e` (required before offering local dev verification or merging any user-facing feature/fix; runs against isolated `e2e-tmp.db` / `e2e-tmp-storage/`)
+  - UI self-check before handoff: verify full-viewport modal backdrops, long-text truncation (`truncate` + `shrink-0`), and shared subcomponents across single/multi-item states.
 - Before merging any Milestone or UI-changing feature branch into `main`:
   - You MUST execute the `milestone-release` skill (`pnpm test:coverage`, `pnpm test:e2e`, local dev server live verification on the feature branch, living docs sync, and preserving merged branches — never deleting merged branches).
 

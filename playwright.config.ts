@@ -24,8 +24,12 @@ export default defineConfig({
     {
       command: "pnpm --filter @siftleaf/api dev",
       url: "http://127.0.0.1:3001/api/health",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 60_000,
+      env: {
+        DATABASE_URL: "file:./e2e-tmp.db",
+        LOCAL_STORAGE_DIR: "./e2e-tmp-storage",
+      },
     },
     {
       command: "pnpm --filter @siftleaf/web dev",

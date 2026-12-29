@@ -18,7 +18,7 @@
     "format:check": "prettier --check .",
     "test": "pnpm -r test",
     "test:coverage": "pnpm -r test:coverage",
-    "test:e2e": "playwright test",
+    "test:e2e": "node e2e/clean-tmp.mjs && playwright test && node e2e/clean-tmp.mjs",
     "prepare": "simple-git-hooks"
   },
   "devDependencies": {

@@ -20,6 +20,7 @@ build/
 *.sqlite
 *.sqlite3
 storage/
+e2e-tmp-storage/
 
 # Test & coverage artifacts
 coverage/

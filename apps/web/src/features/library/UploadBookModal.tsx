@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { Book } from "@siftleaf/shared";
 import { extractEpubMetadata } from "../reader/epubParser";
+import { UploadFileCard } from "./UploadFileCard";
 import type { UploadBookPayload, UploadBookResult } from "./useBooks";
 import {
   UPLOAD_CONCURRENCY,
@@ -498,91 +499,13 @@ export function UploadBookModal({
         {!isBatchMode && (
           <div className="space-y-2">
             {singleItem && (
-              <div
-                className="p-2.5 border space-y-1.5"
-                style={{
-                  backgroundColor: "var(--bg-surface)",
-                  borderColor: singleDuplicate ? "var(--status-danger)" : "var(--border-subtle)",
-                  borderRadius: "var(--radius-sm)",
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="px-1.5 py-0.5 text-[10px] font-semibold uppercase border shrink-0"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      {singleItem.format ?? "無效"}
-                    </span>
-                    <span className="text-xs truncate" style={{ color: "var(--text-muted)" }}>
-                      {`已選擇：${singleItem.file.name} (${Math.max(1, Math.round(singleItem.file.size / 1024))} KB)`}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {singleDuplicate && (
-                      <span
-                        title={`與書庫「${singleDuplicate.bookTitle}」重複`}
-                        className="px-1.5 py-0.5 text-[10px] border"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          borderColor: "var(--status-danger)",
-                          color: "var(--status-danger)",
-                        }}
-                      >
-                        重複書籍・已阻擋
-                      </span>
-                    )}
-                    {!submitting && (
-                      <button
-                        type="button"
-                        aria-label={`移除 ${singleItem.file.name}`}
-                        onClick={() => removeQueueItem(singleItem.id)}
-                        className="text-xs px-1.5 py-0.5 border cursor-pointer"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        移除
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {singleItem.status === "uploading" && (
-                  <div className="space-y-1">
-                    <div
-                      className="flex justify-between text-xs"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      <span>上傳進度</span>
-                      <span>{singleItem.progressPercent}%</span>
-                    </div>
-                    <div
-                      role="progressbar"
-                      aria-valuenow={singleItem.progressPercent}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      className="h-1.5 w-full overflow-hidden"
-                      style={{ backgroundColor: "var(--bg-subtle)", borderRadius: "9999px" }}
-                    >
-                      <div
-                        className="h-full transition-all"
-                        style={{
-                          width: `${singleItem.progressPercent}%`,
-                          backgroundColor: "var(--accent-primary)",
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
+              <UploadFileCard
+                item={singleItem}
+                duplicate={singleDuplicate}
+                submitting={submitting}
+                mode="single"
+                onRemove={removeQueueItem}
+              />
             )}
 
             <label className="block text-xs" style={{ color: "var(--text-secondary)" }}>
@@ -668,137 +591,24 @@ export function UploadBookModal({
               )}
             </div>
             <ul data-testid="upload-queue-list" className="max-h-56 overflow-y-auto space-y-2 pr-1">
-              {queue.map((item) => {
-                const dup = getDuplicateMatch(item);
-                const isBlocked = item.status === "invalid" || Boolean(dup);
-
-                return (
-                  <li
-                    key={item.id}
-                    className="p-2.5 border space-y-1.5"
-                    style={{
-                      backgroundColor: "var(--bg-surface)",
-                      borderColor:
-                        item.status === "error" || isBlocked
-                          ? "var(--status-danger)"
-                          : "var(--border-subtle)",
-                      borderRadius: "var(--radius-sm)",
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="px-1.5 py-0.5 text-[10px] font-semibold uppercase border shrink-0"
-                          style={{
-                            borderRadius: "var(--radius-sm)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--text-secondary)",
-                          }}
-                        >
-                          {item.format ?? "無效"}
-                        </span>
-                        <span className="text-xs truncate" style={{ color: "var(--text-muted)" }}>
-                          {item.file.name} ({Math.max(1, Math.round(item.file.size / 1024))} KB)
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {dup && (
-                          <span
-                            title={`與書庫「${dup.bookTitle}」重複`}
-                            className="px-1.5 py-0.5 text-[10px] border"
-                            style={{
-                              borderRadius: "var(--radius-sm)",
-                              borderColor: "var(--status-danger)",
-                              color: "var(--status-danger)",
-                            }}
-                          >
-                            重複書籍・已阻擋
-                          </span>
-                        )}
-                        {!dup && (
-                          <span
-                            className="text-xs"
-                            style={{
-                              color:
-                                item.status === "error" || item.status === "invalid"
-                                  ? "var(--status-danger)"
-                                  : item.status === "success"
-                                    ? "var(--accent-primary)"
-                                    : "var(--text-secondary)",
-                            }}
-                          >
-                            {item.status === "pending" && "待上傳"}
-                            {item.status === "uploading" && `${item.progressPercent}%`}
-                            {item.status === "success" && "已完成"}
-                            {(item.status === "error" || item.status === "invalid") &&
-                              (item.error ?? "失敗")}
-                          </span>
-                        )}
-                        {!submitting && item.status !== "success" && (
-                          <button
-                            type="button"
-                            aria-label={`移除 ${item.file.name}`}
-                            onClick={() => removeQueueItem(item.id)}
-                            className="text-xs px-1.5 py-0.5 border cursor-pointer"
-                            style={{
-                              borderRadius: "var(--radius-sm)",
-                              borderColor: "var(--border-subtle)",
-                              color: "var(--text-secondary)",
-                            }}
-                          >
-                            移除
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {item.status !== "invalid" && (
-                      <input
-                        type="text"
-                        aria-label={`書名：${item.file.name}`}
-                        value={item.title}
-                        disabled={submitting || item.status === "success"}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateQueueItem(item.id, (cur) => ({
-                            ...cur,
-                            title: val,
-                            titleEdited: true,
-                          }));
-                        }}
-                        className="w-full px-2 py-1 text-xs border disabled:opacity-60"
-                        style={{
-                          backgroundColor: "var(--bg-subtle)",
-                          borderColor: "var(--border-subtle)",
-                          borderRadius: "var(--radius-sm)",
-                          color: "var(--text-primary)",
-                        }}
-                      />
-                    )}
-
-                    {(item.status === "uploading" || item.status === "success") && (
-                      <div
-                        role="progressbar"
-                        aria-label={`上傳進度：${item.file.name}`}
-                        aria-valuenow={item.progressPercent}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        className="h-1 w-full overflow-hidden"
-                        style={{ backgroundColor: "var(--bg-subtle)", borderRadius: "9999px" }}
-                      >
-                        <div
-                          className="h-full transition-all"
-                          style={{
-                            width: `${item.progressPercent}%`,
-                            backgroundColor: "var(--accent-primary)",
-                          }}
-                        />
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
+              {queue.map((item) => (
+                <li key={item.id}>
+                  <UploadFileCard
+                    item={item}
+                    duplicate={getDuplicateMatch(item)}
+                    submitting={submitting}
+                    mode="batch"
+                    onRemove={removeQueueItem}
+                    onTitleChange={(id, val) =>
+                      updateQueueItem(id, (cur) => ({
+                        ...cur,
+                        title: val,
+                        titleEdited: true,
+                      }))
+                    }
+                  />
+                </li>
+              ))}
             </ul>
           </div>
         )}
