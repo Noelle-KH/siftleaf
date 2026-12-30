@@ -6,7 +6,7 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: "http://localhost:5174",
     channel: process.env.PW_CHANNEL ?? "msedge",
     trace: "on-first-retry",
   },
@@ -29,12 +29,13 @@ export default defineConfig({
       env: {
         DATABASE_URL: "file:./e2e-tmp.db",
         LOCAL_STORAGE_DIR: "./e2e-tmp-storage",
+        APP_ORIGIN: "http://localhost:5174",
       },
     },
     {
-      command: "pnpm --filter @siftleaf/web dev",
-      url: "http://localhost:5173",
-      reuseExistingServer: !process.env.CI,
+      command: "pnpm --filter @siftleaf/web dev -- --port 5174 --strictPort",
+      url: "http://localhost:5174",
+      reuseExistingServer: false,
       timeout: 60_000,
     },
   ],

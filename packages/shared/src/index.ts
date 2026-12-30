@@ -65,6 +65,7 @@ export {
 export { ReadingIdleTimer, type ReadingIdleTimerOptions } from "./reading/idle-timer.js";
 
 export {
+  computeWeightedBookProgress,
   denormalizeCropRect,
   estimateReadingMinutes,
   findTextQuoteMatch,

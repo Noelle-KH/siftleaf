@@ -442,7 +442,7 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     vi.spyOn(ch2El, "getBoundingClientRect").mockReturnValue({ top: 500 } as DOMRect);
 
     fireEvent.click(screen.getByRole("button", { name: "Chapter 2: Systems" }));
-    expect(onProgressChange).toHaveBeenCalledWith(100, "chapter:ch2");
+    expect(onProgressChange).toHaveBeenCalledWith(53, "chapter:ch2");
     onProgressChange.mockClear();
 
     // Simulate scroll event fired during smooth scroll while Chapter 1 is still near the top
@@ -487,8 +487,39 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     fireEvent.scroll(container);
     vi.advanceTimersByTime(400);
 
-    expect(onProgressChange).toHaveBeenCalledWith(25, "chapter:ch1@0.50");
+    expect(onProgressChange).toHaveBeenCalledWith(27, "chapter:ch1@0.50");
     vi.useRealTimers();
+  });
+
+  it("weights progress by chapter text length so short front-matter stays near 1%", () => {
+    const onProgressChange = vi.fn();
+    const chapters = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        id: `front-${i}`,
+        title: `前置 ${i + 1}`,
+        text: "前".repeat(150),
+        inToc: true,
+      })),
+      {
+        id: "ch1",
+        title: "第一章 正文",
+        text: "正".repeat(50_000),
+        inToc: true,
+      },
+    ];
+
+    render(
+      <ReaderShell
+        title="反脆弱"
+        format="epub"
+        chapters={chapters}
+        onProgressChange={onProgressChange}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "[" });
+    fireEvent.click(screen.getByRole("button", { name: "前置 6" }));
+    expect(onProgressChange).toHaveBeenCalledWith(1, "chapter:front-5");
   });
 
   it("filters sidebar TOC to inToc chapters, indents nested tocLevel items, and omits empty h1", () => {
@@ -642,7 +673,8 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
       />,
     );
 
-    expect(screen.getByTestId("chapter-reading-time")).toHaveTextContent("約 1 分鐘");
+    expect(screen.getByTestId("chapter-reading-time")).toHaveTextContent("本書閱讀預計 1 分鐘");
+    expect(screen.getByTestId("reader-hud")).toHaveTextContent("本書閱讀預計 1 分鐘");
     expect(screen.getByRole("columnheader", { name: "Type" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "Gains" })).toBeInTheDocument();
 
