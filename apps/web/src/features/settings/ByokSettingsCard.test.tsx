@@ -29,7 +29,9 @@ describe("ByokSettingsCard", () => {
     fireEvent.change(baseUrlInput, { target: { value: "https://api.deepseek.com/v1" } });
 
     fireEvent.change(screen.getByLabelText("AI Model"), { target: { value: "deepseek-chat" } });
-    fireEvent.change(screen.getByLabelText("BYOK API Key"), { target: { value: "sk-custom-key" } });
+    const keyInput = screen.getByLabelText("BYOK API Key");
+    expect(keyInput).toHaveAttribute("autocomplete", "new-password");
+    fireEvent.change(keyInput, { target: { value: "sk-custom-key" } });
     fireEvent.click(screen.getByRole("button", { name: "儲存金鑰" }));
 
     expect(onSave).toHaveBeenCalledWith({

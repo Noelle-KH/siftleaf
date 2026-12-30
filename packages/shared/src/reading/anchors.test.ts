@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeWeightedBookProgress,
   denormalizeCropRect,
   estimateReadingMinutes,
   findTextQuoteMatch,
@@ -159,5 +160,24 @@ describe("M3 EPUB/PDF reading helpers", () => {
     expect(estimateReadingMinutes("中".repeat(700))).toBe(2);
     expect(estimateReadingMinutes("word ".repeat(440))).toBe(2);
     expect(estimateReadingMinutes(`${"中".repeat(350)} ${"word ".repeat(220)}`)).toBe(2);
+  });
+
+  it("computes character-weighted book progress so short front-matter does not inflate percentage", () => {
+    expect(computeWeightedBookProgress([], 0, 0)).toBe(0);
+
+    // Equal-length chapters
+    expect(computeWeightedBookProgress(["aaaa", "bbbb"], 0, 0)).toBe(0);
+    expect(computeWeightedBookProgress(["aaaa", "bbbb"], 0, 0.5)).toBe(25);
+    expect(computeWeightedBookProgress(["aaaa", "bbbb"], 1, 0)).toBe(50);
+    expect(computeWeightedBookProgress(["aaaa", "bbbb"], 1, 1)).toBe(100);
+
+    // Realistic book: 6 short front-matter items (200 chars each) + 20 long chapters (10,000 chars each)
+    const realisticChapters = [
+      ...Array.from({ length: 6 }, () => "x".repeat(200)),
+      ...Array.from({ length: 20 }, () => "y".repeat(10_000)),
+    ];
+    // Jumping to the 7th item (index 6) is ~0.6% of total characters, so ~1%, NOT 27%
+    expect(computeWeightedBookProgress(realisticChapters, 6, 0)).toBe(1);
+    expect(computeWeightedBookProgress(realisticChapters, 25, 1)).toBe(100);
   });
 });

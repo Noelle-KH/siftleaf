@@ -181,6 +181,7 @@ export function ByokSettingsCard({
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="password"
+          autoComplete="new-password"
           aria-label="BYOK API Key"
           placeholder="貼上你的 API Key（加密儲存，絕不回傳明文）"
           value={apiKey}

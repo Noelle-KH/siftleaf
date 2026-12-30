@@ -294,3 +294,29 @@ export function getVirtualizedPageWindow(
   }
   return pages;
 }
+
+/**
+ * Computes 0..100 book reading progress weighted by each chapter's character length
+ * so short front-matter items (cover, copyright, TOC maps) do not inflate percentage.
+ */
+export function computeWeightedBookProgress(
+  chapterTexts: readonly string[],
+  chapterIndex: number,
+  intraChapterRatio = 0,
+): number {
+  if (chapterTexts.length === 0) return 0;
+  const clampedIdx = Math.max(0, Math.min(chapterTexts.length - 1, chapterIndex));
+  const clampedRatio = clamp01(intraChapterRatio);
+
+  const weights = chapterTexts.map((t) => Math.max(1, t.trim().length));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  if (totalWeight <= 0) return 0;
+
+  let readWeight = 0;
+  for (let i = 0; i < clampedIdx; i++) {
+    readWeight += weights[i]!;
+  }
+  readWeight += weights[clampedIdx]! * clampedRatio;
+
+  return Math.min(100, Math.max(0, Math.round((readWeight / totalWeight) * 100)));
+}

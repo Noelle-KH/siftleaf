@@ -15,10 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 採限流並發（`CONCURRENCY = 2`）呼叫 `POST /api/books` 與 `XMLHttpRequest` `upload.onprogress` 單檔即時進度條；批次完成後保留彈窗顯示結果摘要直至點擊「完成並關閉」，失敗時支援一鍵重試失敗項目。
 - **開發規範強化**（`AGENTS.md`、`.agents/skills/tdd-feature/SKILL.md`、`.agents/skills/milestone-release/SKILL.md`、`docs/04-TEST-PLAN.md`）：新增 Docs-First Rule、防呆／非同步邊界對齊檢查、UI 視覺自檢（滿版遮罩／長文字截斷／共用元件）、Windows 雙端開發伺服器健康檢查，以及 Playwright E2E 獨立暫存資料庫與儲存目錄隔離（`e2e/clean-tmp.mjs`、`e2e-tmp.db` / `e2e-tmp-storage/`）。
 - **共用元件重構**（`UploadFileCard.tsx`）：抽離單檔與批次模式共用的檔案卡片元件，確保版面與移除按鈕位置結構一致。
+- **品牌 Favicon**：新增 `apps/web/public/favicon.svg`（Figma 折頁 Leaf Logo）並掛載至 `index.html`。
 
 ### Fixed
 - 修正 `UploadBookModal` 渲染於 `space-y-6` 容器內導致全螢幕遮罩底部出現 24px 破板的問題，並強化整個彈窗區域與遮罩的拖放事件處理。
 - 修正批量上傳期間 `selectedBookId` 變動觸發書庫頁背景搶下載 EPUB 的競態條件，並於彈窗關閉時完整重設佇列狀態。
+- 修正 EPUB 閱讀進度改採全書字數加權（`computeWeightedBookProgress`），解決前置短章節導致百分比暴衝的問題，並將閱讀時間標籤統一為「本書閱讀預計 X 分鐘」。
+- 修正 `ByokSettingsCard` 密碼輸入框補上 `autoComplete="new-password"`，消除瀏覽器 DevTools `[DOM] Input elements should have autocomplete attributes` 警告。
 
 ## [1.5.0] - 2026-12-20
 

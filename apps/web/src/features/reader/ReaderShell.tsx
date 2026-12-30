@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   ACCENT_MODES,
+  computeWeightedBookProgress,
   DEFAULT_HIGHLIGHT_PALETTE,
   estimateReadingMinutes,
   projectHighlightsOntoRuns,
@@ -509,20 +510,22 @@ export function ReaderShell({
     onActiveChapterChange?.(activeChapter);
   }, [activeChapter, onActiveChapterChange]);
 
+  const chapterTexts = useMemo(() => chapters.map((c) => c.text), [chapters]);
+
   const updateChapterIndex = useCallback(
     (nextIdx: number) => {
       setActiveChapterIdx(nextIdx);
       pendingScrollRestoreRef.current = null;
       suppressScrollUntilRef.current = 0;
       if (chapters.length > 0 && onProgressChange) {
-        const pct = Math.round(((nextIdx + 1) / chapters.length) * 100);
+        const pct = computeWeightedBookProgress(chapterTexts, nextIdx, 0);
         const ch = chapters[nextIdx];
         const loc = `chapter:${ch?.id ?? nextIdx + 1}`;
         lastReportedLocationRef.current = loc;
         onProgressChange(pct, loc);
       }
     },
-    [chapters, onProgressChange],
+    [chapters, chapterTexts, onProgressChange],
   );
 
   const goPrevChapter = useCallback(() => {
@@ -646,17 +649,15 @@ export function ReaderShell({
     setActiveFootnote({ id, text, top: pos.top, left: pos.left });
   }, []);
 
-  const chapterReadingMinutes = useMemo(
-    () => (activeChapter ? estimateReadingMinutes(activeChapter.text) : 0),
-    [activeChapter],
+  const bookReadingMinutes = useMemo(
+    () => (chapters.length > 0 ? estimateReadingMinutes(chapterTexts.join("\n")) : 0),
+    [chapters.length, chapterTexts],
   );
 
   const computedProgress =
     typeof progressPercent === "number"
       ? Math.max(0, Math.min(100, Math.round(progressPercent)))
-      : chapters.length > 0
-        ? Math.min(100, Math.round(((activeChapterIdx + 1) / chapters.length) * 100))
-        : 0;
+      : computeWeightedBookProgress(chapterTexts, activeChapterIdx, 0);
 
   const searchHits = useMemo(
     () => searchBookChapters(chapters, searchQuery),
@@ -759,10 +760,11 @@ export function ReaderShell({
         if (scrollable <= 40) return;
         const rawRatio = Math.min(1, Math.max(0, container.scrollTop / scrollable));
         const quantizedRatio = Math.min(0.95, Math.round(rawRatio * 20) / 20);
-        const pct =
-          rawRatio >= 0.98
-            ? Math.min(100, Math.round(((activeChapterIdx + 1) / chapters.length) * 100))
-            : Math.min(100, Math.round(((activeChapterIdx + rawRatio) / chapters.length) * 100));
+        const pct = computeWeightedBookProgress(
+          chapterTexts,
+          activeChapterIdx,
+          rawRatio >= 0.98 ? 1 : rawRatio,
+        );
         const loc =
           quantizedRatio > 0
             ? `chapter:${activeChapter.id}@${quantizedRatio.toFixed(2)}`
@@ -821,9 +823,7 @@ export function ReaderShell({
         const atBottom =
           container.scrollHeight > container.clientHeight &&
           container.scrollTop + container.clientHeight >= container.scrollHeight - 24;
-        const pct = atBottom
-          ? 100
-          : Math.min(100, Math.round(((bestIdx + rawRatio) / chapters.length) * 100));
+        const pct = atBottom ? 100 : computeWeightedBookProgress(chapterTexts, bestIdx, rawRatio);
         const loc =
           quantizedRatio > 0
             ? `chapter:${ch?.id ?? bestIdx + 1}@${quantizedRatio.toFixed(2)}`
@@ -989,13 +989,13 @@ export function ReaderShell({
             目錄
           </button>
           <span className="font-medium truncate max-w-xs">{title}</span>
-          {chapterReadingMinutes > 0 && (
+          {bookReadingMinutes > 0 && (
             <span
               data-testid="chapter-reading-time"
               className="text-xs shrink-0"
               style={{ color: "var(--text-muted)" }}
             >
-              約 {chapterReadingMinutes} 分鐘
+              本書閱讀預計 {bookReadingMinutes} 分鐘
             </span>
           )}
         </div>
@@ -1876,7 +1876,7 @@ export function ReaderShell({
         <span className="truncate max-w-[60%]">{activeChapter?.title || title}</span>
         <span>
           {computedProgress}%
-          {chapterReadingMinutes > 0 ? ` · 約 ${chapterReadingMinutes} 分鐘` : ""}
+          {bookReadingMinutes > 0 ? ` · 本書閱讀預計 ${bookReadingMinutes} 分鐘` : ""}
         </span>
       </footer>
 
