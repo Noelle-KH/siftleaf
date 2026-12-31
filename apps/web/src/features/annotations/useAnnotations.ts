@@ -26,30 +26,7 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
         noteMarkdown?: string | null;
       },
     ) => {
-      if (!selectedBookId) {
-        setAnnotations((prev) => [
-          ...prev,
-          {
-            id: `demo-${Date.now()}`,
-            bookId: "demo",
-            type: "highlight",
-            colorKey: payload.colorKey,
-            chapterTitle: payload.chapterTitle,
-            location: payload.location,
-            textQuote: payload.textQuote,
-            textPrefix: payload.textPrefix ?? null,
-            textSuffix: payload.textSuffix ?? null,
-            noteMarkdown: payload.noteMarkdown ?? null,
-            imageStorageKey: null,
-          },
-        ]);
-        onStatusMessage(
-          payload.noteMarkdown
-            ? "已將 AI 回覆存入筆記"
-            : `已劃線（${payload.textQuote.slice(0, 24)}）`,
-        );
-        return;
-      }
+      if (!selectedBookId) return;
 
       const res = await fetch(apiUrl(`/api/books/${selectedBookId}/annotations`), {
         method: "POST",
@@ -68,7 +45,9 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
       if (res.ok) {
         const created = (await res.json()) as NoteAnnotationItem;
         setAnnotations((prev) => [...prev, created]);
-        onStatusMessage(payload.noteMarkdown ? "已將 AI 回覆存入筆記" : "已新增劃線筆記");
+        if (payload.noteMarkdown) {
+          onStatusMessage("已將 AI 回覆存入筆記");
+        }
       }
     },
     [onStatusMessage],
@@ -79,11 +58,6 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
       annotationId: string,
       patch: { colorKey?: HighlightColorKey; noteMarkdown?: string | null },
     ) => {
-      if (annotationId.startsWith("demo-")) {
-        setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? { ...a, ...patch } : a)));
-        onStatusMessage("已更新筆記");
-        return;
-      }
       const res = await fetch(apiUrl(`/api/annotations/${annotationId}`), {
         method: "PATCH",
         credentials: "include",
@@ -93,10 +67,9 @@ export function useAnnotations(onStatusMessage: (msg: string) => void) {
       if (res.ok) {
         const updated = (await res.json()) as NoteAnnotationItem;
         setAnnotations((prev) => prev.map((a) => (a.id === annotationId ? updated : a)));
-        onStatusMessage("已更新筆記");
       }
     },
-    [onStatusMessage],
+    [],
   );
 
   const deleteAnnotation = useCallback(

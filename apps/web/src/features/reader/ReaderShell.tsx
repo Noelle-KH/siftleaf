@@ -142,8 +142,9 @@ function renderRunsWithHighlights(
   highlights: readonly ReaderHighlightMark[],
   onMarkClick?: (mark: ReaderHighlightMark, rect: DOMRect) => void,
   footnotes?: Record<string, string>,
-  onFootnoteClick?: (id: string, text: string, rect: DOMRect) => void,
+  onFootnoteClick?: (id: string, text: string, rect: DOMRect, targetChapterId?: string) => void,
   focusedAnnotationId?: string | null,
+  footnoteTargets?: Record<string, string>,
 ): ReactNode {
   const projected = projectHighlightsOntoRuns(
     runs,
@@ -159,6 +160,7 @@ function renderRunsWithHighlights(
     if (run.footnoteId && footnotes?.[run.footnoteId]) {
       const fnId = run.footnoteId;
       const fnText = footnotes[fnId]!;
+      const targetChapterId = run.footnoteChapterId ?? footnoteTargets?.[fnId];
       return (
         <button
           key={idx}
@@ -167,9 +169,14 @@ function renderRunsWithHighlights(
           aria-label={`註腳 ${run.text}`}
           onClick={(e) => {
             e.stopPropagation();
-            onFootnoteClick?.(fnId, fnText, e.currentTarget.getBoundingClientRect());
+            onFootnoteClick?.(
+              fnId,
+              fnText,
+              e.currentTarget.getBoundingClientRect(),
+              targetChapterId,
+            );
           }}
-          className="inline-flex items-center px-1 mx-0.5 text-[0.75em] font-medium align-super border cursor-pointer"
+          className="inline-flex items-center px-1 mx-0.5 text-[0.72em] font-medium align-super border cursor-pointer"
           style={{
             borderRadius: "var(--radius-sm)",
             borderColor: "var(--accent-primary)",
@@ -202,6 +209,9 @@ function renderRunsWithHighlights(
     }
     if (run.bold) {
       content = <strong>{content}</strong>;
+    }
+    if (run.sup) {
+      content = <sup className="text-[0.72em] align-super">{content}</sup>;
     }
     if (run.highlightId) {
       const mark = run.highlightId;
@@ -372,7 +382,9 @@ export function ReaderShell({
     text: string;
     top: number;
     left: number;
+    targetChapterId?: string;
   } | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null);
   const [typography, setTypography] = useState<LocalTypographySettings>(loadLocalTypography);
 
@@ -516,8 +528,19 @@ export function ReaderShell({
     (nextIdx: number) => {
       setActiveChapterIdx(nextIdx);
       pendingScrollRestoreRef.current = null;
-      suppressScrollUntilRef.current = 0;
-      if (chapters.length > 0 && onProgressChange) {
+      setShowScrollTop(false);
+      if (readingMode === "paginated") {
+        suppressScrollUntilRef.current = Date.now() + 300;
+        if (mainScrollRef.current) {
+          mainScrollRef.current.scrollTop = 0;
+        }
+        if (typeof window.scrollTo === "function") {
+          window.scrollTo({ top: 0, behavior: "auto" });
+        }
+      } else {
+        suppressScrollUntilRef.current = 0;
+      }
+      if (!renderCustomCanvas && chapters.length > 0 && onProgressChange) {
         const pct = computeWeightedBookProgress(chapterTexts, nextIdx, 0);
         const ch = chapters[nextIdx];
         const loc = `chapter:${ch?.id ?? nextIdx + 1}`;
@@ -525,7 +548,7 @@ export function ReaderShell({
         onProgressChange(pct, loc);
       }
     },
-    [chapters, chapterTexts, onProgressChange],
+    [chapters, chapterTexts, onProgressChange, readingMode, renderCustomCanvas],
   );
 
   const goPrevChapter = useCallback(() => {
@@ -642,12 +665,21 @@ export function ReaderShell({
     [onUpdateHighlight, onDeleteHighlight],
   );
 
-  const handleFootnoteClick = useCallback((id: string, text: string, rect: DOMRect) => {
-    setFloatingSelection(null);
-    setActiveMarkPopover(null);
-    const pos = computeClampedToolbarPos(rect, 300, 120);
-    setActiveFootnote({ id, text, top: pos.top, left: pos.left });
-  }, []);
+  const handleFootnoteClick = useCallback(
+    (id: string, text: string, rect: DOMRect, targetChapterId?: string) => {
+      setFloatingSelection(null);
+      setActiveMarkPopover(null);
+      const pos = computeClampedToolbarPos(rect, 300, 140);
+      setActiveFootnote({
+        id,
+        text,
+        top: pos.top,
+        left: pos.left,
+        ...(targetChapterId ? { targetChapterId } : {}),
+      });
+    },
+    [],
+  );
 
   const bookReadingMinutes = useMemo(
     () => (chapters.length > 0 ? estimateReadingMinutes(chapterTexts.join("\n")) : 0),
@@ -745,6 +777,9 @@ export function ReaderShell({
   ]);
 
   const handleMainScroll = () => {
+    if (mainScrollRef.current) {
+      setShowScrollTop(mainScrollRef.current.scrollTop > 300);
+    }
     if (!onProgressChange || !mainScrollRef.current) return;
     if (Date.now() < suppressScrollUntilRef.current) return;
     if (scrollThrottleRef.current !== null) return;
@@ -1105,7 +1140,7 @@ export function ReaderShell({
           <div
             role="dialog"
             aria-label="閱讀外觀設定"
-            className="absolute top-12 right-4 z-40 w-72 p-4 border shadow-lg space-y-3 text-xs"
+            className="absolute top-12 right-4 z-40 w-80 max-h-[80vh] overflow-y-auto p-5 border shadow-lg flex flex-col gap-4 text-xs"
             style={{
               backgroundColor: "var(--bg-elevated)",
               borderColor: "var(--border-strong)",
@@ -1145,9 +1180,11 @@ export function ReaderShell({
             </div>
 
             {appearance.accentColor && (
-              <div className="space-y-1.5">
-                <span style={{ color: "var(--text-secondary)" }}>強調色</span>
-                <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-2.5">
+                <span className="block" style={{ color: "var(--text-secondary)" }}>
+                  強調色
+                </span>
+                <div className="flex items-center gap-3 py-0.5 pl-0.5">
                   {ACCENT_MODES.map((acc) => (
                     <button
                       key={acc}
@@ -1170,9 +1207,11 @@ export function ReaderShell({
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <span style={{ color: "var(--text-secondary)" }}>主題</span>
-              <div className="grid grid-cols-3 gap-1.5">
+            <div className="flex flex-col gap-2">
+              <span className="block" style={{ color: "var(--text-secondary)" }}>
+                主題
+              </span>
+              <div className="grid grid-cols-3 gap-2">
                 {THEME_MODES.map((mode) => (
                   <button
                     key={mode}
@@ -1205,9 +1244,14 @@ export function ReaderShell({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span style={{ color: "var(--text-secondary)" }}>字體</span>
-              <div className="grid grid-cols-2 gap-1.5">
+            <div
+              className="flex flex-col gap-2 pt-4 border-t"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <span className="block" style={{ color: "var(--text-secondary)" }}>
+                字體
+              </span>
+              <div className="grid grid-cols-2 gap-2">
                 {(
                   [
                     ["sans", "無襯線"],
@@ -1309,9 +1353,11 @@ export function ReaderShell({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span style={{ color: "var(--text-secondary)" }}>欄寬</span>
-              <div className="grid grid-cols-4 gap-1">
+            <div className="flex flex-col gap-2">
+              <span className="block" style={{ color: "var(--text-secondary)" }}>
+                欄寬
+              </span>
+              <div className="grid grid-cols-4 gap-1.5">
                 {(
                   [
                     ["56ch", "窄"],
@@ -1324,7 +1370,7 @@ export function ReaderShell({
                     key={w}
                     type="button"
                     onClick={() => updateTypography({ contentWidth: w })}
-                    className="px-1.5 py-1 border cursor-pointer"
+                    className="px-1.5 py-1.5 border cursor-pointer"
                     style={{
                       borderRadius: "var(--radius-sm)",
                       borderColor:
@@ -1347,9 +1393,11 @@ export function ReaderShell({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span style={{ color: "var(--text-secondary)" }}>段落間距</span>
-              <div className="grid grid-cols-3 gap-1.5">
+            <div className="flex flex-col gap-2">
+              <span className="block" style={{ color: "var(--text-secondary)" }}>
+                段落間距
+              </span>
+              <div className="grid grid-cols-3 gap-2">
                 {(
                   [
                     ["0.75em", "緊湊"],
@@ -1361,7 +1409,7 @@ export function ReaderShell({
                     key={gap}
                     type="button"
                     onClick={() => updateTypography({ paragraphGap: gap })}
-                    className="px-2 py-1 border cursor-pointer"
+                    className="px-2 py-1.5 border cursor-pointer"
                     style={{
                       borderRadius: "var(--radius-sm)",
                       borderColor:
@@ -1384,78 +1432,80 @@ export function ReaderShell({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <span style={{ color: "var(--text-secondary)" }}>對齊</span>
-                <div className="grid grid-cols-2 gap-1">
-                  {(
-                    [
-                      ["left", "靠左"],
-                      ["justify", "左右對齊"],
-                    ] as const
-                  ).map(([align, label]) => (
-                    <button
-                      key={align}
-                      type="button"
-                      onClick={() => updateTypography({ textAlign: align })}
-                      className="px-1.5 py-1 border cursor-pointer"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        borderColor:
-                          typography.textAlign === align
-                            ? "var(--accent-primary)"
-                            : "var(--border-subtle)",
-                        backgroundColor:
-                          typography.textAlign === align
-                            ? "var(--accent-subtle)"
-                            : "var(--bg-surface)",
-                        color:
-                          typography.textAlign === align
-                            ? "var(--accent-primary)"
-                            : "var(--text-primary)",
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            <div className="flex flex-col gap-2">
+              <span className="block" style={{ color: "var(--text-secondary)" }}>
+                對齊
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["left", "靠左"],
+                    ["justify", "左右對齊"],
+                  ] as const
+                ).map(([align, label]) => (
+                  <button
+                    key={align}
+                    type="button"
+                    onClick={() => updateTypography({ textAlign: align })}
+                    className="px-2 py-1.5 border cursor-pointer whitespace-nowrap"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        typography.textAlign === align
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        typography.textAlign === align
+                          ? "var(--accent-subtle)"
+                          : "var(--bg-surface)",
+                      color:
+                        typography.textAlign === align
+                          ? "var(--accent-primary)"
+                          : "var(--text-primary)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              <div className="space-y-1">
-                <span style={{ color: "var(--text-secondary)" }}>字距</span>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      ["0em", "標準"],
-                      ["0.02em", "微寬"],
-                      ["0.05em", "寬鬆"],
-                    ] as const
-                  ).map(([ls, label]) => (
-                    <button
-                      key={ls}
-                      type="button"
-                      onClick={() => updateTypography({ letterSpacing: ls })}
-                      className="px-1 py-1 border cursor-pointer"
-                      style={{
-                        borderRadius: "var(--radius-sm)",
-                        borderColor:
-                          typography.letterSpacing === ls
-                            ? "var(--accent-primary)"
-                            : "var(--border-subtle)",
-                        backgroundColor:
-                          typography.letterSpacing === ls
-                            ? "var(--accent-subtle)"
-                            : "var(--bg-surface)",
-                        color:
-                          typography.letterSpacing === ls
-                            ? "var(--accent-primary)"
-                            : "var(--text-primary)",
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            <div className="flex flex-col gap-2">
+              <span className="block" style={{ color: "var(--text-secondary)" }}>
+                字距
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["0em", "標準"],
+                    ["0.02em", "微寬"],
+                    ["0.05em", "寬鬆"],
+                  ] as const
+                ).map(([ls, label]) => (
+                  <button
+                    key={ls}
+                    type="button"
+                    onClick={() => updateTypography({ letterSpacing: ls })}
+                    className="px-2 py-1.5 border cursor-pointer whitespace-nowrap"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      borderColor:
+                        typography.letterSpacing === ls
+                          ? "var(--accent-primary)"
+                          : "var(--border-subtle)",
+                      backgroundColor:
+                        typography.letterSpacing === ls
+                          ? "var(--accent-subtle)"
+                          : "var(--bg-surface)",
+                      color:
+                        typography.letterSpacing === ls
+                          ? "var(--accent-primary)"
+                          : "var(--text-primary)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -1735,6 +1785,7 @@ export function ReaderShell({
                                             ch.footnotes,
                                             handleFootnoteClick,
                                             focusedAnnotationId,
+                                            ch.footnoteTargets,
                                           )
                                         : renderHighlightedText(
                                             block.text,
@@ -1766,7 +1817,22 @@ export function ReaderShell({
                                   );
                                 }
                                 return (
-                                  <p key={bIdx} className="break-words">
+                                  <p
+                                    key={bIdx}
+                                    className={
+                                      block.isFootnote
+                                        ? "break-words text-[0.85em] pl-3 border-l-2"
+                                        : "break-words"
+                                    }
+                                    style={
+                                      block.isFootnote
+                                        ? {
+                                            color: "var(--text-secondary)",
+                                            borderColor: "var(--border-subtle)",
+                                          }
+                                        : undefined
+                                    }
+                                  >
                                     {block.runs && block.runs.length > 0
                                       ? renderRunsWithHighlights(
                                           block.runs,
@@ -1775,6 +1841,7 @@ export function ReaderShell({
                                           ch.footnotes,
                                           handleFootnoteClick,
                                           focusedAnnotationId,
+                                          ch.footnoteTargets,
                                         )
                                       : renderHighlightedText(
                                           block.text,
@@ -1881,20 +1948,22 @@ export function ReaderShell({
       </footer>
 
       {/* Floating Scroll-to-Top Button */}
-      <button
-        type="button"
-        aria-label="回到頂端"
-        onClick={handleScrollToTop}
-        className="fixed bottom-5 right-5 z-30 px-3 py-1.5 text-xs font-medium border shadow-sm cursor-pointer"
-        style={{
-          backgroundColor: "var(--bg-elevated)",
-          borderColor: "var(--border-strong)",
-          color: "var(--text-primary)",
-          borderRadius: "var(--radius-md)",
-        }}
-      >
-        ↑ 頂端
-      </button>
+      {showScrollTop && (
+        <button
+          type="button"
+          aria-label="回到頂端"
+          onClick={handleScrollToTop}
+          className="fixed bottom-12 right-5 z-30 px-3 py-1.5 text-xs font-medium border shadow-sm cursor-pointer"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            color: "var(--text-primary)",
+            borderRadius: "var(--radius-md)",
+          }}
+        >
+          ↑ 頂端
+        </button>
+      )}
 
       {floatingSelection && (
         <div
@@ -1949,6 +2018,27 @@ export function ReaderShell({
           <p className="leading-relaxed" style={{ color: "var(--text-secondary)" }}>
             {activeFootnote.text}
           </p>
+          {activeFootnote.targetChapterId && (
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = activeFootnote.targetChapterId!;
+                  setActiveFootnote(null);
+                  handleSelectChapterById(targetId);
+                }}
+                className="px-2 py-1 text-xs font-medium border cursor-pointer"
+                style={{
+                  borderRadius: "var(--radius-sm)",
+                  borderColor: "var(--accent-primary)",
+                  backgroundColor: "var(--accent-subtle)",
+                  color: "var(--accent-primary)",
+                }}
+              >
+                前往注釋處 →
+              </button>
+            </div>
+          )}
         </div>
       )}
 

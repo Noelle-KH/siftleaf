@@ -224,4 +224,37 @@ describe("LibraryView", () => {
     expect(onDropFiles).toHaveBeenCalledWith([file1, file2]);
     expect(screen.queryByTestId("library-drop-overlay")).not.toBeInTheDocument();
   });
+
+  it("pins starred books first, toggles star via onToggleStar, and filters with starred-only toggle", () => {
+    const onToggleStar = vi.fn();
+    const booksWithStar = [
+      { ...SAMPLE_BOOKS[0]!, isStarred: false },
+      {
+        ...SAMPLE_BOOKS[0]!,
+        id: "b3",
+        title: "Alpha Starred",
+        isStarred: true,
+        lastReadAt: "2026-11-01T00:00:00.000Z",
+      },
+    ];
+
+    render(
+      <LibraryView
+        books={booksWithStar}
+        onOpenBook={vi.fn()}
+        onChangeStatus={vi.fn()}
+        onToggleStar={onToggleStar}
+      />,
+    );
+
+    const listItems = screen.getAllByRole("listitem");
+    expect(listItems[0]).toHaveTextContent("Alpha Starred");
+
+    fireEvent.click(screen.getByRole("button", { name: "加入星號 Quantitative Trading" }));
+    expect(onToggleStar).toHaveBeenCalledWith("b1", true);
+
+    fireEvent.click(screen.getByRole("button", { name: "★ 僅看星號" }));
+    expect(screen.getByText("Alpha Starred")).toBeInTheDocument();
+    expect(screen.queryByText("Quantitative Trading")).not.toBeInTheDocument();
+  });
 });

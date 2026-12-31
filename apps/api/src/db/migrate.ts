@@ -21,7 +21,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS user_preferences (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     theme TEXT NOT NULL DEFAULT 'light',
-    accent_color TEXT NOT NULL DEFAULT 'blue',
+    accent_color TEXT NOT NULL DEFAULT 'sage',
     font_family TEXT NOT NULL DEFAULT 'sans',
     reading_mode TEXT NOT NULL DEFAULT 'paginated',
     font_size INTEGER NOT NULL DEFAULT 18,
@@ -38,6 +38,7 @@ const SCHEMA_STATEMENTS = [
     author TEXT NOT NULL DEFAULT '',
     format TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'inbox',
+    is_starred INTEGER NOT NULL DEFAULT 0,
     area TEXT,
     storage_key TEXT NOT NULL,
     cover_key TEXT,
@@ -135,6 +136,7 @@ export async function initSchema(client: Client): Promise<void> {
     `ALTER TABLE user_preferences ADD COLUMN reading_mode TEXT NOT NULL DEFAULT 'paginated'`,
     `ALTER TABLE user_preferences ADD COLUMN preset_areas_json TEXT NOT NULL DEFAULT '[]'`,
     `ALTER TABLE user_preferences ADD COLUMN preset_tags_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE books ADD COLUMN is_starred INTEGER NOT NULL DEFAULT 0`,
   ];
   for (const alterSql of additiveColumns) {
     try {

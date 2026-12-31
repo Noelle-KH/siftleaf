@@ -4,7 +4,7 @@ export const DEFAULT_THEME: ThemeMode = "light";
 
 export const ACCENT_MODES = ["blue", "amber", "sage", "mono"] as const;
 export type AccentMode = (typeof ACCENT_MODES)[number];
-export const DEFAULT_ACCENT: AccentMode = "blue";
+export const DEFAULT_ACCENT: AccentMode = "sage";
 
 export const HIGHLIGHT_COLOR_KEYS = ["yellow", "blue", "green", "purple", "coral"] as const;
 export type HighlightColorKey = (typeof HIGHLIGHT_COLOR_KEYS)[number];

@@ -183,6 +183,33 @@ function guessImageMime(path: string): string {
   return "application/octet-stream";
 }
 
+interface GlobalAnchorEntry {
+  text: string;
+  chapterId: string;
+}
+
+function isFootnoteElement(el: Element): boolean {
+  const epubType = el.getAttribute("epub:type") ?? el.getAttribute("type") ?? "";
+  const role = el.getAttribute("role") ?? "";
+  const cls = el.getAttribute("class") ?? "";
+  return (
+    epubType.split(/\s+/).some((t) => t === "footnote" || t === "endnote" || t === "rearnote") ||
+    role === "doc-footnote" ||
+    role === "doc-endnote" ||
+    /\b(footnote|endnote|rearnote)\b/i.test(cls)
+  );
+}
+
+function extractCleanAnchorText(el: Element): string {
+  const clone = el.cloneNode(true) as Element;
+  for (const back of Array.from(
+    clone.querySelectorAll("a[role='doc-backlink'], a[epub\\:type='backlink']"),
+  )) {
+    back.remove();
+  }
+  return normalizeInlineText(clone.textContent ?? "");
+}
+
 function extractFootnotes(body: Element): {
   footnotes: Record<string, string>;
   footnoteNodes: Set<Element>;
@@ -194,23 +221,12 @@ function extractFootnotes(body: Element): {
   for (const el of candidates) {
     const id = el.getAttribute("id")?.trim();
     if (!id) continue;
-    const epubType = el.getAttribute("epub:type") ?? el.getAttribute("type") ?? "";
-    const role = el.getAttribute("role") ?? "";
     const tag = el.tagName.toLowerCase();
     const isExplicitFootnote =
-      epubType.split(/\s+/).some((t) => t === "footnote" || t === "endnote" || t === "rearnote") ||
-      role === "doc-footnote" ||
-      role === "doc-endnote" ||
-      (tag === "aside" && Boolean(body.querySelector(`a[href="#${id}"]`)));
+      isFootnoteElement(el) || (tag === "aside" && Boolean(body.querySelector(`a[href="#${id}"]`)));
     if (!isExplicitFootnote) continue;
 
-    const clone = el.cloneNode(true) as Element;
-    for (const back of Array.from(
-      clone.querySelectorAll("a[role='doc-backlink'], a[epub\\:type='backlink']"),
-    )) {
-      back.remove();
-    }
-    const text = normalizeInlineText(clone.textContent ?? "");
+    const text = extractCleanAnchorText(el);
     if (text) {
       footnotes[id] = text;
       footnoteNodes.add(el);
@@ -223,11 +239,17 @@ function extractFootnotes(body: Element): {
 function extractInlineRuns(
   root: Element,
   footnotes: Record<string, string>,
+  footnoteTargets: Record<string, string>,
+  chapterZipPath: string,
+  globalAnchors?: Map<string, GlobalAnchorEntry>,
 ): InlineTextRun[] | undefined {
   const rawRuns: InlineTextRun[] = [];
   let hasFormatting = false;
 
-  const walk = (node: Node, style: { bold?: boolean; italic?: boolean; code?: boolean }) => {
+  const walk = (
+    node: Node,
+    style: { bold?: boolean; italic?: boolean; code?: boolean; sup?: boolean },
+  ) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const value = (node.textContent ?? "").replace(/\s+/g, " ");
       if (!value) return;
@@ -236,6 +258,7 @@ function extractInlineRuns(
         ...(style.bold ? { bold: true } : {}),
         ...(style.italic ? { italic: true } : {}),
         ...(style.code ? { code: true } : {}),
+        ...(style.sup ? { sup: true } : {}),
       };
       rawRuns.push(run);
       return;
@@ -250,12 +273,32 @@ function extractInlineRuns(
       const href = el.getAttribute("href") ?? "";
       const hashIdx = href.indexOf("#");
       const targetId = hashIdx !== -1 ? href.slice(hashIdx + 1).trim() : "";
-      if (targetId && footnotes[targetId]) {
-        const label = normalizeInlineText(el.textContent ?? "");
-        if (label) {
+      const hrefPath = hashIdx !== -1 ? href.slice(0, hashIdx).trim() : "";
+      const label = normalizeInlineText(el.textContent ?? "");
+
+      if (targetId && label) {
+        if (!hrefPath && footnotes[targetId]) {
           hasFormatting = true;
           rawRuns.push({ text: label, footnoteId: targetId });
           return;
+        }
+        if (globalAnchors) {
+          const resolvedPath = hrefPath
+            ? resolveZipPath(chapterZipPath, safeDecodeUri(hrefPath))
+            : chapterZipPath;
+          const anchor = globalAnchors.get(`${resolvedPath}#${targetId}`);
+          if (anchor) {
+            const globalKey = `${resolvedPath}#${targetId}`;
+            footnotes[globalKey] = anchor.text;
+            footnoteTargets[globalKey] = anchor.chapterId;
+            hasFormatting = true;
+            rawRuns.push({
+              text: label,
+              footnoteId: globalKey,
+              footnoteChapterId: anchor.chapterId,
+            });
+            return;
+          }
         }
       }
     }
@@ -269,6 +312,9 @@ function extractInlineRuns(
       hasFormatting = true;
     } else if (tag === "code") {
       nextStyle.code = true;
+      hasFormatting = true;
+    } else if (tag === "sup") {
+      nextStyle.sup = true;
       hasFormatting = true;
     }
 
@@ -293,7 +339,8 @@ function extractInlineRuns(
       !r.footnoteId &&
       Boolean(prev.bold) === Boolean(r.bold) &&
       Boolean(prev.italic) === Boolean(r.italic) &&
-      Boolean(prev.code) === Boolean(r.code)
+      Boolean(prev.code) === Boolean(r.code) &&
+      Boolean(prev.sup) === Boolean(r.sup)
     ) {
       prev.text += r.text;
     } else {
@@ -348,7 +395,13 @@ async function extractSemanticContent(
   chapterZipPath: string,
   zip: JSZip,
   imageUrlCache: Map<string, string>,
-): Promise<{ text: string; blocks: ChapterBlock[]; footnotes?: Record<string, string> }> {
+  globalAnchors?: Map<string, GlobalAnchorEntry>,
+): Promise<{
+  text: string;
+  blocks: ChapterBlock[];
+  footnotes?: Record<string, string>;
+  footnoteTargets?: Record<string, string>;
+}> {
   const body = doc.body;
   if (!body) return { text: "", blocks: [] };
 
@@ -358,6 +411,8 @@ async function extractSemanticContent(
   }
 
   const { footnotes, footnoteNodes } = extractFootnotes(body);
+  const footnoteTargets: Record<string, string> = {};
+  const isNoteChapter = /注釋|註釋|注釈|註腳|附註|endnotes?|footnotes?/i.test(chapterTitle);
 
   const resolveImageBlock = async (imgEl: Element): Promise<ChapterBlock | null> => {
     const rawSrc =
@@ -425,13 +480,31 @@ async function extractSemanticContent(
     } else if (tag === "p") {
       const text = normalizeInlineText(node.textContent ?? "");
       if (text) {
-        const runs = extractInlineRuns(node, footnotes);
-        blocks.push(runs ? { type: "paragraph", text, runs } : { type: "paragraph", text });
+        const runs = extractInlineRuns(
+          node,
+          footnotes,
+          footnoteTargets,
+          chapterZipPath,
+          globalAnchors,
+        );
+        const isNotePara = isNoteChapter || isFootnoteElement(node);
+        blocks.push({
+          type: "paragraph",
+          text,
+          ...(runs ? { runs } : {}),
+          ...(isNotePara ? { isFootnote: true } : {}),
+        });
       }
     } else if (tag === "blockquote") {
       const text = normalizeInlineText(node.textContent ?? "");
       if (text) {
-        const runs = extractInlineRuns(node, footnotes);
+        const runs = extractInlineRuns(
+          node,
+          footnotes,
+          footnoteTargets,
+          chapterZipPath,
+          globalAnchors,
+        );
         blocks.push(runs ? { type: "blockquote", text, runs } : { type: "blockquote", text });
       }
     } else if (tag === "ul" || tag === "ol") {
@@ -451,6 +524,7 @@ async function extractSemanticContent(
   }
 
   const hasFootnotes = Object.keys(footnotes).length > 0;
+  const hasFootnoteTargets = Object.keys(footnoteTargets).length > 0;
   if (blocks.length > 0) {
     const text = blocks
       .map((b) => {
@@ -466,7 +540,12 @@ async function extractSemanticContent(
       .filter(Boolean)
       .join("\n\n")
       .trim();
-    return hasFootnotes ? { text, blocks, footnotes } : { text, blocks };
+    return {
+      text,
+      blocks,
+      ...(hasFootnotes ? { footnotes } : {}),
+      ...(hasFootnoteTargets ? { footnoteTargets } : {}),
+    };
   }
 
   const fallbackText = (body.textContent ?? "").replace(/\s+\n/g, "\n").trim();
@@ -474,6 +553,7 @@ async function extractSemanticContent(
     text: fallbackText,
     blocks: fallbackText ? [{ type: "paragraph", text: fallbackText }] : [],
     ...(hasFootnotes ? { footnotes } : {}),
+    ...(hasFootnoteTargets ? { footnoteTargets } : {}),
   };
 }
 
@@ -595,6 +675,17 @@ export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChap
   const imageUrlCache = new Map<string, string>();
   const hasOfficialToc = tocMap.size > 0;
 
+  interface ParsedSpineDoc {
+    chapterId: string;
+    fullPath: string;
+    title: string;
+    tocEntry: { label: string; level: number } | undefined;
+    doc: Document;
+  }
+
+  const parsedDocs: ParsedSpineDoc[] = [];
+  const globalAnchors = new Map<string, GlobalAnchorEntry>();
+
   for (let i = 0; i < spineItems.length; i++) {
     const idref = spineItems[i]?.getAttribute("idref");
     const entry = idref ? manifest.get(idref) : undefined;
@@ -605,6 +696,7 @@ export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChap
     if (!rawHtml) continue;
 
     const doc = parser.parseFromString(rawHtml, "text/html");
+    const chapterId = `epub-ch-${i + 1}`;
     const tocEntry = tocMap.get(fullPath) ?? tocMap.get(safeDecodeUri(fullPath));
     const headingEl = doc.body?.querySelector("h1, h2, h3");
     const bodyHeading = headingEl ? normalizeInlineText(headingEl.textContent ?? "") : "";
@@ -612,27 +704,44 @@ export async function parseEpubToChapters(buffer: ArrayBuffer): Promise<BookChap
     const usableDocTitle = docTitle && (!bookTitle || docTitle !== bookTitle) ? docTitle : "";
     const title = hasOfficialToc
       ? (tocEntry?.label || bodyHeading || usableDocTitle || "").trim()
-      : (bodyHeading || usableDocTitle || `Chapter ${chapters.length + 1}`).trim();
+      : (bodyHeading || usableDocTitle || `Chapter ${parsedDocs.length + 1}`).trim();
 
-    const { text, blocks, footnotes } = await extractSemanticContent(
-      doc,
-      title,
-      fullPath,
+    if (doc.body) {
+      for (const el of Array.from(doc.body.querySelectorAll("[id]"))) {
+        const id = el.getAttribute("id")?.trim();
+        if (!id) continue;
+        const text = extractCleanAnchorText(el);
+        if (text) {
+          globalAnchors.set(`${fullPath}#${id}`, { text, chapterId });
+        }
+      }
+    }
+
+    parsedDocs.push({ chapterId, fullPath, title, tocEntry, doc });
+  }
+
+  for (const item of parsedDocs) {
+    const { text, blocks, footnotes, footnoteTargets } = await extractSemanticContent(
+      item.doc,
+      item.title,
+      item.fullPath,
       zip,
       imageUrlCache,
+      globalAnchors,
     );
     if (!text && blocks.length === 0) continue;
 
     chapters.push({
-      id: `epub-ch-${i + 1}`,
-      title,
+      id: item.chapterId,
+      title: item.title,
       text,
       blocks,
       ...(footnotes ? { footnotes } : {}),
+      ...(footnoteTargets ? { footnoteTargets } : {}),
       ...(hasOfficialToc
         ? {
-            inToc: Boolean(tocEntry),
-            ...(tocEntry ? { tocLevel: tocEntry.level } : {}),
+            inToc: Boolean(item.tocEntry),
+            ...(item.tocEntry ? { tocLevel: item.tocEntry.level } : {}),
           }
         : {}),
     });

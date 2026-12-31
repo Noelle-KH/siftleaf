@@ -120,6 +120,16 @@
 
 /* Accent Color Modes */
 :root,
+[data-accent="sage"] {
+  --accent-primary: #059669;
+  --accent-hover: #047857;
+  --accent-subtle: #ecfdf5;
+  --accent-contrast: #ffffff;
+}
+[data-theme="dark"][data-accent="sage"] {
+  --accent-subtle: #064e3b;
+}
+
 [data-accent="blue"] {
   --accent-primary: #2563eb;
   --accent-hover: #1d4ed8;
@@ -138,16 +148,6 @@
 }
 [data-theme="dark"][data-accent="amber"] {
   --accent-subtle: #451a03;
-}
-
-[data-accent="sage"] {
-  --accent-primary: #059669;
-  --accent-hover: #047857;
-  --accent-subtle: #ecfdf5;
-  --accent-contrast: #ffffff;
-}
-[data-theme="dark"][data-accent="sage"] {
-  --accent-subtle: #064e3b;
 }
 
 [data-accent="mono"] {

@@ -51,6 +51,7 @@ export class BookService {
       fileSizeBytes: row.fileSizeBytes,
       totalPages: row.totalPages,
       hasCover: Boolean(row.coverKey),
+      isStarred: Boolean(row.isStarred),
       progressPercent: row.progressPercent,
       lastLocation: row.lastLocation,
       summaryMarkdown: row.summaryMarkdown,
@@ -107,6 +108,7 @@ export class BookService {
       author: params.author,
       format: params.format,
       status: "inbox",
+      isStarred: 0,
       area: cleanedArea,
       storageKey,
       coverKey,
@@ -207,6 +209,7 @@ export class BookService {
     if (validated.author !== undefined) updates.author = validated.author;
     if (validated.status !== undefined) updates.status = validated.status;
     if (validated.area !== undefined) updates.area = validated.area;
+    if (validated.isStarred !== undefined) updates.isStarred = validated.isStarred ? 1 : 0;
     if (validated.summaryMarkdown !== undefined) {
       updates.summaryMarkdown = validated.summaryMarkdown;
     }

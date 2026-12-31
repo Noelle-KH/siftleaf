@@ -33,7 +33,7 @@ export default defineConfig({
       },
     },
     {
-      command: "pnpm --filter @siftleaf/web dev -- --port 5174 --strictPort",
+      command: "pnpm --filter @siftleaf/web dev --port 5174 --strictPort",
       url: "http://localhost:5174",
       reuseExistingServer: false,
       timeout: 60_000,

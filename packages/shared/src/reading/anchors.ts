@@ -59,7 +59,9 @@ export interface InlineTextRun {
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
+  sup?: boolean;
   footnoteId?: string;
+  footnoteChapterId?: string;
 }
 
 export interface TextHighlightAnchor<T = string> {
@@ -175,7 +177,7 @@ export function projectHighlightsOntoRuns<T = string>(
 
 export type ChapterBlock =
   | { type: "heading"; level: 1 | 2 | 3; text: string }
-  | { type: "paragraph"; text: string; runs?: readonly InlineTextRun[] }
+  | { type: "paragraph"; text: string; runs?: readonly InlineTextRun[]; isFootnote?: boolean }
   | { type: "blockquote"; text: string; runs?: readonly InlineTextRun[] }
   | { type: "list"; ordered: boolean; items: string[] }
   | { type: "image"; src: string; alt?: string }
@@ -187,6 +189,7 @@ export interface BookChapterContent {
   text: string;
   blocks?: readonly ChapterBlock[];
   footnotes?: Record<string, string>;
+  footnoteTargets?: Record<string, string>;
   inToc?: boolean;
   tocLevel?: number;
 }

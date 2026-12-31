@@ -30,7 +30,7 @@ export const userPreferences = sqliteTable("user_preferences", {
     .default("light"),
   accentColor: text("accent_color", { enum: ["blue", "amber", "sage", "mono"] })
     .notNull()
-    .default("blue"),
+    .default("sage"),
   fontFamily: text("font_family", { enum: ["sans", "serif"] })
     .notNull()
     .default("sans"),
@@ -56,6 +56,7 @@ export const books = sqliteTable("books", {
   status: text("status", { enum: ["inbox", "later", "archive"] })
     .notNull()
     .default("inbox"),
+  isStarred: integer("is_starred").notNull().default(0),
   area: text("area"),
   storageKey: text("storage_key").notNull(),
   coverKey: text("cover_key"),

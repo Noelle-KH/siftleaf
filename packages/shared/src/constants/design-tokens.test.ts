@@ -19,9 +19,9 @@ describe("design-tokens constants", () => {
     expect(DEFAULT_THEME).toBe("light");
   });
 
-  it("defines the 4 accent color modes with blue as default", () => {
+  it("defines the 4 accent color modes with sage as default", () => {
     expect(ACCENT_MODES).toEqual(["blue", "amber", "sage", "mono"]);
-    expect(DEFAULT_ACCENT).toBe("blue");
+    expect(DEFAULT_ACCENT).toBe("sage");
   });
 
   it("defines the 5 default semantic highlight colors in order", () => {

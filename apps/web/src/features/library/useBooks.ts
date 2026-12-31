@@ -219,12 +219,31 @@ export function useBooks(onStatusMessage: (msg: string) => void) {
     [onStatusMessage],
   );
 
+  const toggleStarBook = useCallback(
+    async (bookId: string, isStarred: boolean) => {
+      const res = await fetch(apiUrl(`/api/books/${bookId}`), {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ isStarred }),
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as Book;
+        setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      } else {
+        onStatusMessage(`更新星號標記失敗 (${res.status})`);
+      }
+    },
+    [onStatusMessage],
+  );
+
   return {
     books,
     setBooks,
     uploadBook,
     changeBookStatus,
     updateBook,
+    toggleStarBook,
     deleteBook,
     updateProgress,
     saveSummary,

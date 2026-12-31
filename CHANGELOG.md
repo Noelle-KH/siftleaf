@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **開發規範強化**（`AGENTS.md`、`.agents/skills/tdd-feature/SKILL.md`、`.agents/skills/milestone-release/SKILL.md`、`docs/04-TEST-PLAN.md`）：新增 Docs-First Rule、防呆／非同步邊界對齊檢查、UI 視覺自檢（滿版遮罩／長文字截斷／共用元件）、Windows 雙端開發伺服器健康檢查，以及 Playwright E2E 獨立暫存資料庫與儲存目錄隔離（`e2e/clean-tmp.mjs`、`e2e-tmp.db` / `e2e-tmp-storage/`）。
 - **共用元件重構**（`UploadFileCard.tsx`）：抽離單檔與批次模式共用的檔案卡片元件，確保版面與移除按鈕位置結構一致。
 - **品牌 Favicon**：新增 `apps/web/public/favicon.svg`（Figma 折頁 Leaf Logo）並掛載至 `index.html`。
+- **閱讀器與全站體驗優化**：
+  - 預設強調色改為鼠尾草綠（`sage` / `#059669`，含 Logo 與 Favicon）；未登入時登入頁自動跟隨系統深色／淺色設定。
+  - 書庫新增星號標記（`is_starred`），支援星號置頂排序與「★ 僅看星號」快速篩選。
+  - 支援跨章節 EPUB 註腳解析，正文上標與章末注釋皆採縮小字體渲染，註腳彈窗附「前往注釋處」跳轉連結。
+  - 移除 `DEMO_CHAPTERS` 範例假書改為自動開最近一本或空狀態引導；加寬 `Aa` 閱讀外觀彈窗間距並解除 `AppearanceProvider` 字級／行距夾限（`14–28px`、`1.4–2.2`）；取消高頻劃線 Toast 改將狀態提示移至底部置中 2.5 秒自動消失；「回到頂端」按鈕改為捲動超過 300px 才顯示。
+  - 修正分頁模式切換上／下一章未回到頂端的問題（`scrollTop = 0`）。
 
 ### Fixed
 - 修正 `UploadBookModal` 渲染於 `space-y-6` 容器內導致全螢幕遮罩底部出現 24px 破板的問題，並強化整個彈窗區域與遮罩的拖放事件處理。

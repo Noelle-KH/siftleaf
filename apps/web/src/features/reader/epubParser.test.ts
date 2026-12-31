@@ -513,4 +513,58 @@ describe("parseEpubToChapters", () => {
     expect(meta2.author).toBe("Cal Newport");
     expect(meta2.coverBlob?.type).toBe("image/jpeg");
   });
+
+  it("resolves cross-chapter endnote links and marks endnote paragraphs with isFootnote", async () => {
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip");
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`,
+    );
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0"?>
+      <package xmlns="http://www.idpf.org/opf/2007/opf">
+        <manifest>
+          <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+          <item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/>
+        </manifest>
+        <spine>
+          <itemref idref="ch1"/>
+          <itemref idref="notes"/>
+        </spine>
+      </package>`,
+    );
+    zip.file(
+      "OEBPS/ch1.xhtml",
+      `<html><body><h1>第一章</h1><p>核心觀念<a href="notes.xhtml#n1">[1]</a>與普通上標<sup>2</sup>。</p></body></html>`,
+    );
+    zip.file(
+      "OEBPS/notes.xhtml",
+      `<html><body><h1>注釋</h1><p id="n1">[1] 詳見塔雷伯原著第三章。</p></body></html>`,
+    );
+
+    const chapters = await parseEpubToChapters(await zip.generateAsync({ type: "arraybuffer" }));
+    expect(chapters).toHaveLength(2);
+    const ch1 = chapters[0]!;
+    const notesCh = chapters[1]!;
+
+    expect(ch1.footnotes?.["OEBPS/notes.xhtml#n1"]).toBe("[1] 詳見塔雷伯原著第三章。");
+    expect(ch1.footnoteTargets?.["OEBPS/notes.xhtml#n1"]).toBe(notesCh.id);
+
+    const para = ch1.blocks?.find((b) => b.type === "paragraph");
+    expect(para && para.type === "paragraph" ? para.runs : []).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          text: "[1]",
+          footnoteId: "OEBPS/notes.xhtml#n1",
+          footnoteChapterId: notesCh.id,
+        }),
+        expect.objectContaining({ text: "2", sup: true }),
+      ]),
+    );
+
+    const notePara = notesCh.blocks?.find((b) => b.type === "paragraph");
+    expect(notePara && notePara.type === "paragraph" ? notePara.isFootnote : false).toBe(true);
+  });
 });

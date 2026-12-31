@@ -473,6 +473,7 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
 
     // Navigate back to ch1 and simulate scrolling 50% down ch1 in paginated mode
     fireEvent.click(screen.getByRole("button", { name: /上一章/i }));
+    vi.advanceTimersByTime(350);
     onProgressChange.mockClear();
 
     const container = screen.getByTestId("reader-scroll-container");
@@ -686,6 +687,74 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     expect(screen.queryByTestId("footnote-popover")).not.toBeInTheDocument();
   });
 
+  it("resets scrollTop to 0 when switching chapters in paginated mode and shows scroll-to-top button only after scrolling", () => {
+    render(
+      <ReaderShell
+        title="Deep Work"
+        format="epub"
+        defaultReadingMode="paginated"
+        chapters={SAMPLE_CHAPTERS}
+      />,
+    );
+
+    // Scroll-to-top button is hidden at top
+    expect(screen.queryByRole("button", { name: "回到頂端" })).not.toBeInTheDocument();
+
+    const container = screen.getByTestId("reader-scroll-container");
+    Object.defineProperty(container, "scrollTop", {
+      value: 450,
+      writable: true,
+      configurable: true,
+    });
+    fireEvent.scroll(container);
+    expect(screen.getByRole("button", { name: "回到頂端" })).toBeInTheDocument();
+
+    // Switching to next chapter resets scrollTop to 0 and hides scroll-to-top button
+    fireEvent.click(screen.getByRole("button", { name: /下一章/i }));
+    expect(container.scrollTop).toBe(0);
+    expect(screen.queryByRole("button", { name: "回到頂端" })).not.toBeInTheDocument();
+  });
+
+  it("jumps to target endnote chapter from footnote popover link", () => {
+    render(
+      <ReaderShell
+        title="反脆弱"
+        format="epub"
+        chapters={[
+          {
+            id: "ch1",
+            title: "第一章",
+            text: "內文[1]",
+            footnotes: { "notes#n1": "Cross-chapter note text" },
+            footnoteTargets: { "notes#n1": "ch-notes" },
+            blocks: [
+              {
+                type: "paragraph",
+                text: "內文[1]",
+                runs: [
+                  { text: "內文" },
+                  { text: "[1]", footnoteId: "notes#n1", footnoteChapterId: "ch-notes" },
+                ],
+              },
+            ],
+          },
+          {
+            id: "ch-notes",
+            title: "注釋",
+            text: "Cross-chapter note text",
+            blocks: [{ type: "paragraph", text: "Cross-chapter note text", isFootnote: true }],
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("footnote-ref-notes#n1"));
+    expect(screen.getByTestId("footnote-popover")).toHaveTextContent("Cross-chapter note text");
+    fireEvent.click(screen.getByRole("button", { name: /前往注釋處/ }));
+    expect(screen.queryByTestId("footnote-popover")).not.toBeInTheDocument();
+    expect(screen.getByTestId("active-chapter")).toHaveTextContent("注釋");
+  });
+
   it("jumps directly to target <mark> with focus outline when jumpToChapter includes annotationId", () => {
     vi.useFakeTimers();
     const markScrollMock = vi.fn();
@@ -792,5 +861,43 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     const column = screen.getByTestId("reader-content-column");
     expect(column.style.textAlign).toBe("justify");
     expect(column.style.maxWidth).toBe("80ch");
+  });
+
+  it("renders Aa appearance popover section labels as block elements inside flex-col groups", () => {
+    render(
+      <ReaderShell
+        title="Spacing Check"
+        format="epub"
+        chapters={SAMPLE_CHAPTERS}
+        appearance={{
+          theme: "light",
+          accentColor: "sage",
+          fontFamily: "sans",
+          fontSize: 18,
+          lineHeight: 1.8,
+        }}
+        onUpdateAppearance={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "外觀設定" }));
+    const dialog = screen.getByRole("dialog", { name: "閱讀外觀設定" });
+    expect(dialog).toHaveClass("flex", "flex-col");
+
+    const accentLabel = screen.getByText("強調色");
+    const themeLabel = screen.getByText("主題");
+    const alignLabel = screen.getByText("對齊");
+    const letterSpacingLabel = screen.getByText("字距");
+    expect(accentLabel).toHaveClass("block");
+    expect(themeLabel).toHaveClass("block");
+    expect(alignLabel).toHaveClass("block");
+    expect(letterSpacingLabel).toHaveClass("block");
+    expect(accentLabel.parentElement).toHaveClass("flex", "flex-col");
+    expect(themeLabel.parentElement).toHaveClass("flex", "flex-col");
+    expect(alignLabel.parentElement).toHaveClass("flex", "flex-col");
+    expect(letterSpacingLabel.parentElement).toHaveClass("flex", "flex-col");
+    expect(alignLabel.parentElement?.parentElement).toBe(dialog);
+    expect(letterSpacingLabel.parentElement?.parentElement).toBe(dialog);
+    expect(screen.getByRole("button", { name: "左右對齊" })).toHaveClass("whitespace-nowrap");
   });
 });

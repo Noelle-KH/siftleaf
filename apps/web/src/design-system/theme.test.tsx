@@ -1,37 +1,54 @@
-import { render, screen, fireEvent } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, render, screen, fireEvent } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAppearance, AppearanceProvider, useAppearance } from "./theme";
 import { SiftleafLogo } from "./SiftleafLogo";
 
 function AppearanceProbe() {
-  const { theme, accent, fontSize, lineHeight, setTheme, setAccent, setFontSize, setLineHeight } =
-    useAppearance();
+  const {
+    theme,
+    accent,
+    fontSize,
+    lineHeight,
+    setTheme,
+    setAccent,
+    setFontSize,
+    setLineHeight,
+    resetToSystemTheme,
+  } = useAppearance();
   return (
     <div>
       <span data-testid="current-theme">{theme}</span>
       <span data-testid="current-accent">{accent}</span>
       <span data-testid="current-font-size">{fontSize}</span>
       <span data-testid="current-line-height">{lineHeight}</span>
+      <button type="button" onClick={() => setTheme("light")}>
+        Set Light
+      </button>
       <button type="button" onClick={() => setTheme("sepia")}>
         Set Sepia
       </button>
       <button type="button" onClick={() => setTheme("dark")}>
         Set Dark
       </button>
-      <button type="button" onClick={() => setAccent("sage")}>
-        Set Sage
+      <button type="button" onClick={() => setAccent("blue")}>
+        Set Blue
       </button>
-      <button type="button" onClick={() => setFontSize(20)}>
-        Set Font 20
+      <button type="button" onClick={() => resetToSystemTheme()}>
+        Reset System
       </button>
-      <button type="button" onClick={() => setLineHeight(2.0)}>
-        Set LineHeight 2.0
+      <button type="button" onClick={() => setFontSize(26)}>
+        Set Font 26
+      </button>
+      <button type="button" onClick={() => setLineHeight(1.5)}>
+        Set LineHeight 1.5
       </button>
     </div>
   );
 }
 
 describe("Design System appearance & brand", () => {
+  const originalMatchMedia = window.matchMedia;
+
   beforeEach(() => {
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("data-accent");
@@ -39,7 +56,11 @@ describe("Design System appearance & brand", () => {
     document.documentElement.style.removeProperty("--reader-line-height");
   });
 
-  it("applies default light theme and blue accent to documentElement", () => {
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
+  it("applies default light theme and sage accent to documentElement", () => {
     render(
       <AppearanceProvider>
         <AppearanceProbe />
@@ -47,9 +68,27 @@ describe("Design System appearance & brand", () => {
     );
 
     expect(screen.getByTestId("current-theme")).toHaveTextContent("light");
-    expect(screen.getByTestId("current-accent")).toHaveTextContent("blue");
+    expect(screen.getByTestId("current-accent")).toHaveTextContent("sage");
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
-    expect(document.documentElement.getAttribute("data-accent")).toBe("blue");
+    expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
+  });
+
+  it("follows system prefers-color-scheme dark when no explicit initialTheme is set", () => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("dark"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+
+    render(
+      <AppearanceProvider>
+        <AppearanceProbe />
+      </AppearanceProvider>,
+    );
+
+    expect(screen.getByTestId("current-theme")).toHaveTextContent("dark");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
   });
 
   it("switches theme (Light/Dark/Sepia) and accent color modes", () => {
@@ -65,11 +104,11 @@ describe("Design System appearance & brand", () => {
     fireEvent.click(screen.getByText("Set Dark"));
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
 
-    fireEvent.click(screen.getByText("Set Sage"));
-    expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
+    fireEvent.click(screen.getByText("Set Blue"));
+    expect(document.documentElement.getAttribute("data-accent")).toBe("blue");
   });
 
-  it("syncs reader fontSize and lineHeight to CSS custom properties", () => {
+  it("syncs reader fontSize (14..28) and lineHeight (1.4..2.2) to CSS custom properties", () => {
     render(
       <AppearanceProvider>
         <AppearanceProbe />
@@ -81,11 +120,11 @@ describe("Design System appearance & brand", () => {
     expect(document.documentElement.style.getPropertyValue("--reader-font-size")).toBe("18px");
     expect(document.documentElement.style.getPropertyValue("--reader-line-height")).toBe("1.8");
 
-    fireEvent.click(screen.getByText("Set Font 20"));
-    expect(document.documentElement.style.getPropertyValue("--reader-font-size")).toBe("20px");
+    fireEvent.click(screen.getByText("Set Font 26"));
+    expect(document.documentElement.style.getPropertyValue("--reader-font-size")).toBe("26px");
 
-    fireEvent.click(screen.getByText("Set LineHeight 2.0"));
-    expect(document.documentElement.style.getPropertyValue("--reader-line-height")).toBe("2");
+    fireEvent.click(screen.getByText("Set LineHeight 1.5"));
+    expect(document.documentElement.style.getPropertyValue("--reader-line-height")).toBe("1.5");
   });
 
   it("supports direct DOM attribute application via applyAppearance", () => {
@@ -102,5 +141,46 @@ describe("Design System appearance & brand", () => {
     expect(svg).toHaveAttribute("width", "24");
     expect(svg).toHaveAttribute("height", "24");
     expect(container.innerHTML).toContain("currentColor");
+  });
+
+  it("resets theme to system preference and accent to default sage on resetToSystemTheme, re-enabling live media updates", () => {
+    let darkMatches = true;
+    let changeHandler: ((e: MediaQueryListEvent) => void) | null = null;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("dark") ? darkMatches : false,
+      media: query,
+      addEventListener: (_event: string, cb: (e: MediaQueryListEvent) => void) => {
+        changeHandler = cb;
+      },
+      removeEventListener: vi.fn(),
+    }));
+
+    render(
+      <AppearanceProvider>
+        <AppearanceProbe />
+      </AppearanceProvider>,
+    );
+
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+
+    // Simulate user preference loaded from DB overriding system theme & accent
+    fireEvent.click(screen.getByText("Set Light"));
+    fireEvent.click(screen.getByText("Set Blue"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.documentElement.getAttribute("data-accent")).toBe("blue");
+
+    // Simulate logout reset
+    fireEvent.click(screen.getByText("Reset System"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
+
+    // Live system media change should work again after reset
+    darkMatches = false;
+    act(() => {
+      if (changeHandler) {
+        changeHandler({ matches: false } as MediaQueryListEvent);
+      }
+    });
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
   });
 });
