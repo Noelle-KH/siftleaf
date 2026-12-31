@@ -13,7 +13,7 @@
 
 進入開發階段後，所有功能模組皆必須嚴格遵守以下 TDD 循環：
 
-1. **Red（先寫失敗測試）**：在撰寫任何業務程式碼前，先依據 [01-PRD.md](file:///c:/Document/Program/Reader/docs/01-PRD.md) 的驗收標準（AC）與 [03-ARCHITECTURE.md](file:///c:/Document/Program/Reader/docs/03-ARCHITECTURE.md) 的契約，寫出可執行的自動化測試並確認其**因功能尚未實作而失敗**。
+1. **Red（先寫失敗測試）**：在撰寫任何業務程式碼前，先依據 [01-PRD.md](./01-PRD.md) 的驗收標準（AC）與 [03-ARCHITECTURE.md](./03-ARCHITECTURE.md) 的契約，寫出可執行的自動化測試並確認其**因功能尚未實作而失敗**。
 2. **Green（最小實作通過）**：只撰寫「剛好讓當前測試通過」的最簡程式碼，不提前過度設計。
 3. **Refactor（綠燈重構）**：在所有測試皆為綠燈的保護下，消除重複、優化命名與模組邊界，並再次執行全套測試確認無回歸（Regression）。
 4. **外部依賴 100% 隔離**：測試過程嚴禁呼叫真實外部網路服務（Google OAuth、OpenAI/Gemini/Claude API、Cloudflare R2、Turso 雲端），一律透過 `Ports` 注入 `InMemoryStorage`、`FakeAiProvider`、`FakeOAuthVerifier` 與 SQLite `:memory:`。

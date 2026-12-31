@@ -25,7 +25,7 @@
 flowchart TB
   subgraph Client["前端 Web / Mobile RWD (React + TypeScript + Vite)"]
     UI["Design System UI (Light/Dark/Sepia + 4 Accents)"]
-    EPUB["EPUB Engine (foliate-js / CFI + TextQuote)"]
+    EPUB["EPUB Engine (jszip OPF/Spine + TextQuote)"]
     PDF["PDF Engine (PDF.js Virtualized + Crop Overlay)"]
     Preview["Obsidian Live Preview (packages/shared)"]
   end
@@ -63,7 +63,7 @@ flowchart TB
 | 層級 | 選用技術 | 選型理由（含 TDD 考量） |
 |---|---|---|
 | **Monorepo** | `pnpm` Workspaces | 安裝快速、嚴格依賴隔離，清楚劃分 `apps/web`、`apps/api`、`packages/shared`。 |
-| **前端框架** | React 19 + Vite + TypeScript + Tailwind CSS v4 | 啟動與 HMR 極快，CSS Variables 直接映射 [02-DESIGN-SPEC.md](file:///c:/Document/Program/Reader/docs/02-DESIGN-SPEC.md) 的 Theme & Accent Tokens；採用 History API 輕量前端路由（`/library`、`/read/:bookId`、`/notes`、`/stats`、`/settings`）並將狀態拆分至專責 Custom Hooks（`useBooks`、`useAnnotations`、`useAiAssistant`），維持高可測試性與低耦合。 |
+| **前端框架** | React 19 + Vite + TypeScript + Tailwind CSS v4 | 啟動與 HMR 極快，CSS Variables 直接映射 [02-DESIGN-SPEC.md](./02-DESIGN-SPEC.md) 的 Theme & Accent Tokens；採用 History API 輕量前端路由（`/library`、`/read/:bookId`、`/notes`、`/stats`、`/settings`）並將狀態拆分至專責 Custom Hooks（`useBooks`、`useAnnotations`、`useAiAssistant`），維持高可測試性與低耦合。 |
 | **EPUB 閱讀引擎** | `jszip` OPF/Spine 解析器 + 結構化語意渲染（`epubParser.ts`） | 零額外 DOM/jQuery 依賴，支援分頁／連續捲動切換、正式 `nav.xhtml` / `toc.ncx` 層級縮排（排除內建目錄頁本身）與全文搜尋；章節解析保留 `text`（供搜尋、AI 摘要與劃線匹配）並產出安全語意區塊 `blocks`（`heading` / `paragraph` / `blockquote` / `list` / `image`，後續擴充 `table` 與註腳彈窗），不使用 `dangerouslySetInnerHTML`，從根源杜絕 XSS；書內插圖以 Blob URL 呈現並於卸載時 `revokeObjectURL`；搭配 `TextQuoteSelector`（`quote + prefix + suffix`）做精準定位。 |
 | **PDF 閱讀引擎** | `pdfjs-dist`（Mozilla PDF.js） | 業界標準；原生支援電子版 TextLayer 選字與掃描版 Canvas 渲染、HTTP Range Request 串流載入、頁碼跳轉與符合寬度縮放；連續捲動模式結合 `IntersectionObserver` 與 `getVirtualizedPageWindow()` 僅掛載可視頁 ± 2 頁 Canvas（離屏頁保留預估尺寸佔位避免版面跳動與 OOM）；框選截圖以歸一化座標 `[0..1]` 儲存並於 Canvas 裁切高解析度 PNG 上傳。 |
 | **後端框架** | Node.js 22 + **Fastify** + TypeScript | 原生支援 Schema 驗證與 SSE Streaming；內建 `fastify.inject()` 可在 TDD 整合測試中直接測試完整 HTTP 生命週期，無須綁定真實 Port。 |

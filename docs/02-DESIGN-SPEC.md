@@ -14,7 +14,7 @@
 
 ### 1.1 品牌 Logo（已定案：方向 A — 交疊書頁 S / Folded Leaf）
 - **造型語意**：兩片極簡幾何書頁微錯位交疊，負空間勾勒出俐落 `S` 折線，象徵「翻頁（Leaf）」與「篩選收斂（Sift）」。
-- **向量規格**：純向量 SVG（`viewBox="0 0 32 32"`），上葉片 100% 主色、下葉片 55% 主色，支援 `currentColor` 隨 Light / Dark / Sepia 與 4 色強調色自動變色，並於 `16×16` Favicon 維持清晰辨識度。
+- **向量規格**：純向量 SVG（`viewBox="0 0 44 44"`），上葉片 100% 主色、下葉片 55% 主色，支援 `currentColor` 隨 Light / Dark / Sepia 與 4 色強調色自動變色，並於 `16×16` Favicon 維持清晰辨識度。
 - **字標（Wordmark）**：`Siftleaf` 採用 `Inter Semi Bold`，字距 `-0.02em`，搭配 24px（側邊欄）或 28px（登入頁）品牌圖示橫向排列。
 
 ### 1.2 設計原則
@@ -30,7 +30,7 @@
 
 ### 2.1 閱讀與介面主題（Theme Modes：Light / Dark / Sepia）
 
-| Token | Light（淺色預設） | Dark（深色夜間） | Sepia（護眼紙色） | 用途 |
+| Token | Light（未登入時跟隨系統 prefers-color-scheme） | Dark（深色夜間） | Sepia（護眼紙色） | 用途 |
 |---|---|---|---|---|
 | `bg.canvas` | `#FFFFFF` | `#111214` | `#F6F1E7` | 閱讀畫布／主頁面底色 |
 | `bg.surface` | `#F8F9FA` | `#181A1E` | `#EFE8DA` | 側欄、卡片、工具列底色 |
@@ -82,7 +82,7 @@
 | `body.ui` | `14px` | `20px` | 400 / 500 | 一般介面文字、列表項目 |
 | `body.sm` | `13px` | `18px` | 400 / 500 | 側欄筆記、次要說明、標籤 |
 | `caption` | `12px` | `16px` | 400 / 500 | 進度百分比、時間、快捷鍵 Badge |
-| `reader.body` | `16px–22px`（預設 `18px`，透過 `--reader-font-size` 即時生效） | `1.6–2.0`（預設 `1.8`，透過 `--reader-line-height` 即時生效） | 400 | EPUB / OCR 文字閱讀畫布正文（使用者可於閱讀器「Aa」選單即時調整） |
+| `reader.body` | `14px–28px`（預設 `18px`，透過 `--reader-font-size` 即時生效） | `1.4–2.2`（預設 `1.8`，透過 `--reader-line-height` 即時生效） | 400 | EPUB / OCR 文字閱讀畫布正文（使用者可於閱讀器「Aa」選單即時調整） |
 
 ### 2.5 間距、圓角與斷點（Spacing, Radius & RWD Breakpoints）
 
@@ -132,7 +132,7 @@ Siftleaf
    - `Toggle` / `Slider`（閱讀器字級、行距、主題選擇器）
 2. **業務元件（Domain Components）**：
    - `BookCard`（書庫列表卡片：書名、作者、格式 Badge `EPUB`/`PDF`、視覺化進度條、狀態切換與防誤刪二次確認）
-   - `ReaderAppearancePopover`（閱讀器頂部工具列「Aa」彈出選單：即時切換 Light/Dark/Sepia 中文主題色票、無襯線/明體字體、字級 `16–22px`、行距 `1.6–2.0`）
+   - `ReaderAppearancePopover`（閱讀器頂部工具列「Aa」彈出選單：即時切換 4 色強調色（預設鼠尾草綠）、Light/Dark/Sepia 中文主題色票、無襯線/明體字體、字級 `14–28px`、行距 `1.4–2.2`、欄寬、段落間距、對齊與字距，並附重設排版）
    - `HighlightToolbar`（選字浮動工具列，EPUB 與電子版 PDF 共用：5 色語意圓點、AI 解釋／翻譯／自訂提問）
    - `NoteItemCard`（側欄筆記卡：左側色條、原文引用或 PDF 截圖縮圖、點擊跳轉原文、就地編輯心得與換色、刪除確認）
    - `PdfCropOverlay`（PDF 區域框選截圖遮罩與確認工具列）
