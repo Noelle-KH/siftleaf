@@ -23,9 +23,11 @@ describe("M2 book & progress schemas", () => {
       status: "later",
       area: "Finance & Trading",
       tags: ["quant", "risk"],
+      isStarred: true,
       summaryMarkdown: "## Key Takeaways",
     });
     expect(patch.tags).toEqual(["quant", "risk"]);
+    expect(patch.isStarred).toBe(true);
   });
 
   it("enforces progressPercent in 0..100 and positive session duration", () => {

@@ -48,9 +48,9 @@
 
 | Accent 方案 | `accent.primary` | `accent.hover` | `accent.subtle`（Light） | `accent.subtle`（Dark） | 適用氛圍 |
 |---|---|---|---|---|---|
-| **1. 沉穩藍（Slate Blue，預設）** | `#2563EB` | `#1D4ED8` | `#EFF6FF` | `#172554` | 理性、專注、效率工具感 |
+| **1. 沉穩藍（Slate Blue）** | `#2563EB` | `#1D4ED8` | `#EFF6FF` | `#172554` | 理性、專注、效率工具感 |
 | **2. 暖琥珀（Warm Amber）** | `#D97706` | `#B45309` | `#FFFBEB` | `#451A03` | 溫潤、書卷、靈感淬鍊感 |
-| **3. 鼠尾草綠（Sage Green）** | `#059669` | `#047857` | `#ECFDF5` | `#064E3B` | 護眼、沉靜、長期閱讀感 |
+| **3. 鼠尾草綠（Sage Green，預設）** | `#059669` | `#047857` | `#ECFDF5` | `#064E3B` | 護眼、沉靜、長期閱讀感 |
 | **4. 極簡中性（Monochrome）** | `#18181B`（Dark: `#F4F4F5`） | `#27272A`（Dark: `#E4E4E7`） | `#F4F4F5` | `#27272A` | 純粹、無干擾、Linear/Obsidian 風 |
 
 ### 2.3 語意色與多色螢光筆（Semantic & Highlight Colors）

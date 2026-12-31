@@ -42,9 +42,10 @@ describe("App workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: /暖琥珀/ }));
     expect(document.documentElement.getAttribute("data-accent")).toBe("amber");
 
-    // Switch to Reader (Focus Mode by default)
+    // Switch to Reader when no books are present -> shows empty-state guide (no demo book)
     fireEvent.click(screen.getByRole("button", { name: "閱讀器" }));
-    expect(screen.getByTestId("reader-shell")).toHaveAttribute("data-focus-mode", "true");
+    expect(screen.getByTestId("reader-empty-state")).toBeInTheDocument();
+    expect(screen.queryByText("Chapter 1: Focus First")).not.toBeInTheDocument();
 
     // Switch to Stats
     fireEvent.click(screen.getByRole("button", { name: "閱讀統計" }));
@@ -55,7 +56,49 @@ describe("App workbench", () => {
 
   it("synthesizes real AI atomic cards and passes them to ObsidianExportModal instead of hardcoded mock data", async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
-      if (String(url).includes("/api/ai/synthesize")) {
+      const target = String(url);
+      if (target.endsWith("/api/auth/me")) {
+        return { ok: true, status: 200, json: async () => ({ user: TEST_USER }) };
+      }
+      if (target.endsWith("/api/books")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "b1",
+              title: "Deep Work",
+              author: "Cal Newport",
+              format: "epub",
+              status: "inbox",
+              area: "Productivity",
+              tags: [],
+              fileSizeBytes: 100,
+              totalPages: null,
+              hasCover: false,
+              isStarred: true,
+              progressPercent: 20,
+              lastLocation: null,
+              summaryMarkdown: null,
+              lastReadAt: "2026-12-30T00:00:00.000Z",
+              createdAt: "2026-12-30T00:00:00.000Z",
+            },
+          ],
+        };
+      }
+      if (target.endsWith("/api/preferences")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (target.endsWith("/api/ai/config")) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      if (target.endsWith("/api/export-templates")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      if (target.includes("/api/books/b1/annotations")) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      if (target.includes("/api/ai/synthesize")) {
         return {
           ok: true,
           status: 200,
@@ -66,7 +109,7 @@ describe("App workbench", () => {
                 tags: ["deep-work"],
                 coreInsight: "Uninterrupted blocks compound learning speed.",
                 relatedLinks: ["[[Productivity]]"],
-                source: "Siftleaf Demo Book",
+                source: "Deep Work",
               },
             ],
           }),
@@ -76,8 +119,9 @@ describe("App workbench", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<App initialUser={TEST_USER} skipInitialFetch />);
-    fireEvent.click(screen.getByRole("button", { name: "閱讀器" }));
+    render(<App />);
+    const bookBtn = await screen.findByRole("button", { name: /^Deep Work/i });
+    fireEvent.click(bookBtn);
     fireEvent.click(screen.getByRole("button", { name: "筆記" }));
 
     fireEvent.click(screen.getByRole("button", { name: "AI 拆解原子卡片" }));
@@ -196,7 +240,7 @@ describe("App workbench", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
-    const openBtn = await screen.findByRole("button", { name: /Antifragile/i });
+    const openBtn = await screen.findByRole("button", { name: /^Antifragile/i });
     fireEvent.click(openBtn);
 
     expect(await screen.findByTestId("active-chapter")).toHaveTextContent("Ch 1");
@@ -215,7 +259,7 @@ describe("App workbench", () => {
 
     // Return to library and reopen the same book -> should hit local cache without re-fetching
     fireEvent.click(screen.getByRole("button", { name: "書庫" }));
-    const reopenBtn = await screen.findByRole("button", { name: /Antifragile/i });
+    const reopenBtn = await screen.findByRole("button", { name: /^Antifragile/i });
     fireEvent.click(reopenBtn);
     await waitFor(() => {
       expect(screen.getByTestId("active-chapter")).toHaveTextContent("Ch 2");

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -26,9 +27,17 @@ export interface AppearanceContextValue {
   setFontFamily: (font: FontFamily) => void;
   setFontSize: (size: number) => void;
   setLineHeight: (lineHeight: number) => void;
+  resetToSystemTheme: () => void;
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
+
+function detectSystemTheme(): ThemeMode {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : DEFAULT_THEME;
+  }
+  return DEFAULT_THEME;
+}
 
 export function applyAppearance(
   theme: ThemeMode,
@@ -55,14 +64,15 @@ export interface AppearanceProviderProps {
 }
 
 export function AppearanceProvider({
-  initialTheme = DEFAULT_THEME,
+  initialTheme,
   initialAccent = DEFAULT_ACCENT,
   initialFontFamily = "sans",
   initialFontSize = 18,
   initialLineHeight = 1.8,
   children,
 }: AppearanceProviderProps) {
-  const [theme, setThemeState] = useState<ThemeMode>(initialTheme);
+  const hasExplicitThemeRef = useRef(initialTheme !== undefined);
+  const [theme, setThemeState] = useState<ThemeMode>(() => initialTheme ?? detectSystemTheme());
   const [accent, setAccentState] = useState<AccentMode>(initialAccent);
   const [fontFamily, setFontFamilyState] = useState<FontFamily>(initialFontFamily);
   const [fontSize, setFontSizeState] = useState<number>(initialFontSize);
@@ -72,7 +82,21 @@ export function AppearanceProvider({
     applyAppearance(theme, accent, fontFamily, fontSize, lineHeight);
   }, [theme, accent, fontFamily, fontSize, lineHeight]);
 
+  useEffect(() => {
+    if (hasExplicitThemeRef.current) return;
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!hasExplicitThemeRef.current) {
+        setThemeState(e.matches ? "dark" : "light");
+      }
+    };
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
   const setTheme = useCallback((next: ThemeMode) => {
+    hasExplicitThemeRef.current = true;
     setThemeState(next);
   }, []);
 
@@ -85,13 +109,19 @@ export function AppearanceProvider({
   }, []);
 
   const setFontSize = useCallback((next: number) => {
-    const clamped = Math.max(16, Math.min(22, Math.round(next)));
+    const clamped = Math.max(14, Math.min(28, Math.round(next)));
     setFontSizeState(clamped);
   }, []);
 
   const setLineHeight = useCallback((next: number) => {
-    const clamped = Math.max(1.6, Math.min(2.0, Number(next.toFixed(1))));
+    const clamped = Math.max(1.4, Math.min(2.2, Number(next.toFixed(1))));
     setLineHeightState(clamped);
+  }, []);
+
+  const resetToSystemTheme = useCallback(() => {
+    hasExplicitThemeRef.current = false;
+    setThemeState(detectSystemTheme());
+    setAccentState(DEFAULT_ACCENT);
   }, []);
 
   const value = useMemo<AppearanceContextValue>(
@@ -106,6 +136,7 @@ export function AppearanceProvider({
       setFontFamily,
       setFontSize,
       setLineHeight,
+      resetToSystemTheme,
     }),
     [
       theme,
@@ -118,6 +149,7 @@ export function AppearanceProvider({
       setFontFamily,
       setFontSize,
       setLineHeight,
+      resetToSystemTheme,
     ],
   );
 

@@ -19,6 +19,7 @@ export const BookSchema = z.object({
   fileSizeBytes: z.number().int().nonnegative(),
   totalPages: z.number().int().nonnegative().nullable(),
   hasCover: z.boolean().optional(),
+  isStarred: z.boolean().optional(),
   progressPercent: z.number().min(0).max(100),
   lastLocation: z.string().nullable(),
   summaryMarkdown: z.string().nullable(),
@@ -34,6 +35,7 @@ export const UpdateBookInputSchema = z
     status: BookStatusSchema.optional(),
     area: z.string().trim().max(120).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
+    isStarred: z.boolean().optional(),
     summaryMarkdown: z.string().nullable().optional(),
   })
   .strict();

@@ -14,6 +14,7 @@ export interface LibraryViewProps {
   onOpenBook: (bookId: string) => void;
   onChangeStatus: (bookId: string, status: BookStatus) => void;
   onEditBook?: (bookId: string, patch: BookMetadataPatch) => void;
+  onToggleStar?: (bookId: string, isStarred: boolean) => void;
   onDeleteBook?: (bookId: string) => void;
   onUploadClick?: () => void;
   onDropFiles?: (files: File[]) => void;
@@ -52,6 +53,7 @@ export function LibraryView({
   onOpenBook,
   onChangeStatus,
   onEditBook,
+  onToggleStar,
   onDeleteBook,
   onUploadClick,
   onDropFiles,
@@ -62,6 +64,7 @@ export function LibraryView({
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [activeStatus, setActiveStatus] = useState<LibraryFilter>("inbox");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
+  const [starredOnly, setStarredOnly] = useState(false);
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("recent");
@@ -101,6 +104,7 @@ export function LibraryView({
     const list = books.filter((b) => {
       if (activeStatus !== "all" && b.status !== activeStatus) return false;
       if (formatFilter !== "all" && b.format !== formatFilter) return false;
+      if (starredOnly && !b.isStarred) return false;
       if (activeTag && !b.tags.includes(activeTag)) return false;
       if (
         q &&
@@ -115,6 +119,8 @@ export function LibraryView({
     });
 
     return [...list].sort((a, b) => {
+      const starDiff = Number(Boolean(b.isStarred)) - Number(Boolean(a.isStarred));
+      if (starDiff !== 0) return starDiff;
       if (sortBy === "title") {
         return a.title.localeCompare(b.title, "zh-Hant");
       }
@@ -125,7 +131,7 @@ export function LibraryView({
       const timeB = Date.parse(b.lastReadAt ?? b.createdAt) || 0;
       return timeB - timeA;
     });
-  }, [books, activeStatus, formatFilter, activeTag, query, sortBy]);
+  }, [books, activeStatus, formatFilter, starredOnly, activeTag, query, sortBy]);
 
   const startEditing = (book: Book) => {
     setConfirmDeleteId(null);
@@ -220,6 +226,21 @@ export function LibraryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={starredOnly}
+            onClick={() => setStarredOnly((v) => !v)}
+            className="px-2.5 py-1.5 text-xs border cursor-pointer transition-colors"
+            style={{
+              borderRadius: "var(--radius-sm)",
+              borderColor: starredOnly ? "var(--accent-primary)" : "var(--border-subtle)",
+              backgroundColor: starredOnly ? "var(--accent-subtle)" : "var(--bg-subtle)",
+              color: starredOnly ? "var(--accent-primary)" : "var(--text-secondary)",
+            }}
+          >
+            ★ 僅看星號
+          </button>
+
           <select
             aria-label="格式篩選"
             value={formatFilter}
@@ -425,11 +446,40 @@ export function LibraryView({
                     )}
                   </div>
                   <div className="p-3 space-y-1">
-                    <div
-                      className="text-xs font-semibold line-clamp-2"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {book.title}
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div
+                        className="text-xs font-semibold line-clamp-2 flex-1"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {book.title}
+                      </div>
+                      {onToggleStar && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label={
+                            book.isStarred ? `取消星號 ${book.title}` : `加入星號 ${book.title}`
+                          }
+                          aria-pressed={Boolean(book.isStarred)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleStar(book.id, !book.isStarred);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onToggleStar(book.id, !book.isStarred);
+                            }
+                          }}
+                          className="text-sm leading-none cursor-pointer shrink-0"
+                          style={{
+                            color: book.isStarred ? "var(--accent-primary)" : "var(--text-muted)",
+                          }}
+                        >
+                          {book.isStarred ? "★" : "☆"}
+                        </span>
+                      )}
                     </div>
                     <div
                       className="text-[11px] truncate"
@@ -553,6 +603,27 @@ export function LibraryView({
                   </button>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {onToggleStar && (
+                      <button
+                        type="button"
+                        aria-label={
+                          book.isStarred ? `取消星號 ${book.title}` : `加入星號 ${book.title}`
+                        }
+                        aria-pressed={Boolean(book.isStarred)}
+                        onClick={() => onToggleStar(book.id, !book.isStarred)}
+                        className="px-2 py-1 text-xs border cursor-pointer"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: book.isStarred
+                            ? "var(--accent-primary)"
+                            : "var(--border-subtle)",
+                          backgroundColor: book.isStarred ? "var(--accent-subtle)" : "transparent",
+                          color: book.isStarred ? "var(--accent-primary)" : "var(--text-muted)",
+                        }}
+                      >
+                        {book.isStarred ? "★" : "☆"}
+                      </button>
+                    )}
                     {onEditBook && (
                       <button
                         type="button"

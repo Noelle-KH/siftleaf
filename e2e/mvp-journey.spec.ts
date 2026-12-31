@@ -155,7 +155,7 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await page.getByRole("tab", { name: /Inbox/i }).click();
     await page
       .locator("li", { hasText: epubTitle })
-      .getByRole("button", { name: new RegExp(epubTitle) })
+      .getByRole("button", { name: new RegExp(`^${epubTitle}`) })
       .click();
 
     // Reader opens in Focus Mode and renders REAL uploaded EPUB Chapter 1
@@ -317,7 +317,7 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
 
     await page
       .locator("li", { hasText: pdfTitle })
-      .getByRole("button", { name: new RegExp(pdfTitle) })
+      .getByRole("button", { name: new RegExp(`^${pdfTitle}`) })
       .click();
 
     // Real PDF canvas renders 2 pages
@@ -343,7 +343,7 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await expect(page.locator("li", { hasText: pdfTitle })).toContainText("100%");
     await page
       .locator("li", { hasText: pdfTitle })
-      .getByRole("button", { name: new RegExp(pdfTitle) })
+      .getByRole("button", { name: new RegExp(`^${pdfTitle}`) })
       .click();
     await expect(page.getByTestId("pdf-page-2")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("pdf-page-indicator")).toHaveText("2 / 2");
@@ -400,7 +400,7 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await page.getByRole("button", { name: "整份轉文字 (OCR)" }).click();
     await expect(page.getByTestId("chapter-article-pdf-text-1")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/OCR\] Extracted text from PDF crop/).first()).toBeVisible();
-    await page.getByRole("button", { name: "回到頂端" }).click();
+    await expect(page.getByRole("button", { name: "回到頂端" })).toBeHidden();
 
     // Switch Text View to paginated and ensure we are at page 2, then return to library & reopen -> automatically restores Text View at page 2!
     await page.getByRole("button", { name: "分頁模式" }).click();
@@ -413,7 +413,7 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await page.getByRole("button", { name: "書庫" }).click();
     await page
       .locator("li", { hasText: pdfTitle })
-      .getByRole("button", { name: new RegExp(pdfTitle) })
+      .getByRole("button", { name: new RegExp(`^${pdfTitle}`) })
       .click();
     await expect(page.getByRole("button", { name: "切回原版 PDF" })).toBeVisible({
       timeout: 10_000,

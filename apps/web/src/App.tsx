@@ -45,19 +45,6 @@ import { API_BASE_URL, apiUrl } from "./lib/api";
 import { bookCache } from "./lib/bookCache";
 import { useAppRoute, type AppTab } from "./lib/router";
 
-const DEMO_CHAPTERS: BookChapterContent[] = [
-  {
-    id: "ch1",
-    title: "Chapter 1: Focus First",
-    text: "Deep work requires uninterrupted focus blocks. Siftleaf opens every book in Focus Mode with both sidebars collapsed so you can stay immersed in the text.",
-  },
-  {
-    id: "ch2",
-    title: "Chapter 2: Distill to Obsidian",
-    text: "Highlight key insights using your 5 custom semantic colors, add personal reflections, and export directly into clean Markdown or atomic cards for your Obsidian vault.",
-  },
-];
-
 const EMPTY_STATS: ReadingStats = {
   todaySeconds: 0,
   weekSeconds: 0,
@@ -95,7 +82,8 @@ export interface AppProps {
 }
 
 function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
-  const { setTheme, setAccent, setFontFamily, setFontSize, setLineHeight } = useAppearance();
+  const { setTheme, setAccent, setFontFamily, setFontSize, setLineHeight, resetToSystemTheme } =
+    useAppearance();
   const { route, navigate } = useAppRoute();
   const activeTab = route.tab;
 
@@ -136,6 +124,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     uploadBook,
     changeBookStatus,
     updateBook,
+    toggleStarBook,
     deleteBook,
     updateProgress,
     saveSummary,
@@ -558,9 +547,28 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     }
   };
 
+  useEffect(() => {
+    if (!statusMessage) return;
+    const timerId = window.setTimeout(() => setStatusMessage(null), 2500);
+    return () => window.clearTimeout(timerId);
+  }, [statusMessage]);
+
   const handleSwitchTab = async (tab: AppTab) => {
     if (activeTab === "reader" && selectedBookId && tab !== "reader") {
       await flushReadingSession(selectedBookId);
+    }
+    if (tab === "reader" && !selectedBookId && books.length > 0) {
+      const sorted = [...books].sort((a, b) => {
+        const starDiff = Number(Boolean(b.isStarred)) - Number(Boolean(a.isStarred));
+        if (starDiff !== 0) return starDiff;
+        const tA = Date.parse(a.lastReadAt ?? a.createdAt) || 0;
+        const tB = Date.parse(b.lastReadAt ?? b.createdAt) || 0;
+        return tB - tA;
+      });
+      if (sorted[0]) {
+        await handleOpenBook(sorted[0].id);
+        return;
+      }
     }
     navigate({ tab, bookId: tab === "reader" ? selectedBookId : null });
     if (tab === "notes" && !skipInitialFetch) {
@@ -686,6 +694,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
   const handleLogout = async () => {
     await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" });
     setUser(null);
+    resetToSystemTheme();
     navigate({ tab: "library", bookId: null }, { replace: true });
   };
 
@@ -701,7 +710,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         : pdfChapters
       : activeBook?.format === "epub"
         ? (epubChapters ?? [])
-        : DEMO_CHAPTERS;
+        : [];
 
   if (!authChecked) {
     return (
@@ -788,16 +797,24 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         <div
           role="status"
           data-testid="status-toast"
-          className="fixed top-14 right-4 z-50 px-4 py-2 text-xs border shadow-sm flex items-center gap-3"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-4 py-2 text-xs border shadow-md flex items-center gap-3"
           style={{
             backgroundColor: "var(--bg-elevated)",
-            borderColor: "var(--accent-primary)",
-            color: "var(--accent-primary)",
+            borderColor: /失敗|錯誤/.test(statusMessage)
+              ? "var(--status-danger)"
+              : "var(--accent-primary)",
+            color: /失敗|錯誤/.test(statusMessage)
+              ? "var(--status-danger)"
+              : "var(--accent-primary)",
             borderRadius: "var(--radius-md)",
           }}
         >
           <span>{statusMessage}</span>
-          <button type="button" onClick={() => setStatusMessage(null)} className="cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setStatusMessage(null)}
+            className="pointer-events-auto cursor-pointer"
+          >
             關閉
           </button>
         </div>
@@ -826,6 +843,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             onOpenBook={(bookId) => void handleOpenBook(bookId)}
             onChangeStatus={(bookId, status) => void changeBookStatus(bookId, status)}
             onEditBook={(bookId, patch) => void updateBook(bookId, patch)}
+            onToggleStar={(bookId, starred) => void toggleStarBook(bookId, starred)}
             onDeleteBook={(bookId) => void handleDeleteBook(bookId)}
             onUploadClick={() => setShowUploadModal(true)}
             onDropFiles={
@@ -854,11 +872,53 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
         onConsumeInitialFiles={() => setPendingUploadFiles([])}
       />
 
-      {activeTab === "reader" && (
+      {activeTab === "reader" && !activeBook && (
+        <main
+          data-testid="reader-empty-state"
+          className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4"
+        >
+          <p className="text-base font-semibold">尚未選擇閱讀書籍</p>
+          <p className="text-xs max-w-sm" style={{ color: "var(--text-secondary)" }}>
+            請從書庫選擇一本 EPUB 或 PDF，或直接上傳新書籍開始閱讀與筆記。
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSwitchTab("library")}
+              className="px-3.5 py-2 text-xs font-medium border cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                borderColor: "var(--border-strong)",
+                backgroundColor: "var(--bg-surface)",
+                color: "var(--text-primary)",
+              }}
+            >
+              前往書庫
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void handleSwitchTab("library");
+                setShowUploadModal(true);
+              }}
+              className="px-3.5 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: "var(--accent-primary)",
+                color: "var(--accent-contrast)",
+              }}
+            >
+              + 上傳 EPUB / PDF
+            </button>
+          </div>
+        </main>
+      )}
+
+      {activeTab === "reader" && activeBook && (
         <ReaderShell
-          key={activeBook?.id ?? "demo"}
-          title={activeBook?.title ?? "Siftleaf Demo Book"}
-          format={activeBook?.format ?? "epub"}
+          key={activeBook.id}
+          title={activeBook.title}
+          format={activeBook.format}
           defaultReadingMode={preferences.readingMode}
           initialLocation={activeBook?.lastLocation ?? null}
           progressPercent={activeBook?.progressPercent}
@@ -1080,11 +1140,15 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
                     disabled={aiBusy}
                     onClick={() =>
                       void synthesizeAtomicCards({
-                        bookTitle: activeBook?.title ?? "Siftleaf Demo Book",
+                        bookTitle: activeBook?.title ?? "Reading Notes",
                         area: activeBook?.area ?? null,
                         annotations,
                         fallbackChapter: activeChapterObj,
-                        fallbackDemoChapter: DEMO_CHAPTERS[0]!,
+                        fallbackDemoChapter: currentChapters[0] ?? {
+                          id: "ch1",
+                          title: activeBook?.title ?? "Notes",
+                          text: "",
+                        },
                       })
                     }
                     className="px-2 py-1 text-xs border cursor-pointer disabled:opacity-50"

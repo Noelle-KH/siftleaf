@@ -116,8 +116,24 @@ describe("M2 Books, Range Streaming & Reading Stats API", () => {
       payload: mpPdf.payload,
     });
     expect(uploadPdf.statusCode).toBe(201);
-    const bookPdf = uploadPdf.json() as { id: string; status: string; format: string };
+    const bookPdf = uploadPdf.json() as {
+      id: string;
+      status: string;
+      format: string;
+      isStarred?: boolean;
+    };
     expect(bookPdf.status).toBe("inbox");
+    expect(bookPdf.isStarred).toBe(false);
+
+    // Toggle star on bookPdf and verify persistence
+    const starRes = await app.inject({
+      method: "PATCH",
+      url: `/api/books/${bookPdf.id}`,
+      headers: { cookie: cookieA },
+      payload: { isStarred: true },
+    });
+    expect(starRes.statusCode).toBe(200);
+    expect((starRes.json() as { isStarred?: boolean }).isStarred).toBe(true);
     expect(bookPdf.format).toBe("pdf");
 
     // Upload valid EPUB
