@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-02
+
 ### Added
 - **多檔批量上傳與即時進度追蹤**（`uploadQueue.ts`、`useBooks.ts`、`UploadBookModal.tsx`、`LibraryView.tsx`、`e2e/batch-upload.spec.ts`）：
   - 上傳彈窗支援多選與拖放累加檔案，書庫頁亦支援直接拖放檔案開啟上傳彈窗並自動帶入佇列。
@@ -25,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 新增閱讀器鍵盤上下捲動支援（`↑`/`↓` 平滑捲動、`PageUp`/`PageDown` 與 `Space`/`Shift+Space` 翻屏捲動，並更新 `?` 快捷鍵速查表）。
   - 新增「跟隨系統（`system`）」主題模式並設為新帳號預設，未登入與登入後皆可即時跟隨作業系統 `prefers-color-scheme` 切換（不覆蓋既有帳號設定）。
   - 書庫卡片（清單與書架檢視）統一精簡為 3 個操作控制項（星號 `★`、狀態下拉選單、`⋯` 更多操作選單），並將「標記已讀完（100%）」與「重設進度（0%）」拆分為獨立選項，即時同步完讀統計。
+
+### Changed
+- **架構重構與核心 Hook 測試補強**：將 `ReaderShell.tsx` 拆出 `ReaderAppearancePopover`、`ReaderFootnotePopover`、`ReaderMarkPopover`、`ReaderShortcutsModal` 4 個獨立子元件；補齊 `useAnnotations`、`useAiAssistant`、`useBooks` 與 `bookCache` 單元測試（`@siftleaf/web` 行覆蓋率提升至 91.87%）。
 
 ### Fixed
 - 修正 `UploadBookModal` 渲染於 `space-y-6` 容器內導致全螢幕遮罩底部出現 24px 破板的問題，並強化整個彈窗區域與遮罩的拖放事件處理。

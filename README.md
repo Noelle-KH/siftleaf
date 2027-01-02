@@ -5,7 +5,7 @@ Distraction-free EPUB / PDF reader with BYOK AI assistance and customizable Obsi
 
 ## 核心功能
 
-- **極致專注閱讀體驗（Focus Mode）**：開書預設收合左右側欄，閱讀器頂部提供 **Aa 即時外觀設定**（淺色／深色／暖紙主題、無襯線／明體字體、字級 `14–28px`、行距 `1.4–2.2`、欄寬／段距／對齊／字距與重設排版）、**4 色可切換主強調色（預設鼠尾草綠）**、未登入時登入頁自動跟隨系統深淺色、2px 閱讀進度條、預設 **分頁／連續捲動** 模式，以及所有彈窗 `Esc`／遮罩關閉。
+- **極致專注閱讀體驗（Focus Mode）**：開書預設收合左右側欄，閱讀器頂部提供 **Aa 即時外觀設定**（跟隨系統／淺色／深色／暖紙主題、無襯線／明體字體、字級 `14–28px`、行距 `1.4–2.2`、欄寬／段距／對齊／字距與重設排版）、**4 色可切換主強調色（預設鼠尾草綠）**、未登入時登入頁與 `system` 模式自動跟隨系統深淺色、2px 閱讀進度條、預設 **分頁／連續捲動** 模式、鍵盤上下捲動（`↑`/`↓`/`PageUp`/`PageDown`/`Space`），以及所有彈窗 `Esc`／遮罩關閉。
 - **真實 EPUB 與 PDF 閱讀器**：
   - EPUB 章節解析（`jszip`）保留語意排版結構（標題／段落／引言／清單、表格 `<table>` 與行內 `strong`/`em`/`code`）、跨章節註腳彈窗與「前往注釋處」跳轉連結、安全還原書內插圖（Blob URL 自動釋放）、跨章節全文搜尋、全書字數加權閱讀進度與預計閱讀時間、IndexedDB 本地快取與進度自動還原。
   - PDF 真實渲染（`pdfjs-dist`）、`IntersectionObserver` 虛擬化視窗（長篇大檔零 OOM）、零閃現進度定位、頁碼直接跳轉與符合寬度縮放、動態目錄（Outline／頁碼）、透明文字層選字劃線、拖曳區域截圖（`S`）與 AI OCR 辨識。
@@ -48,7 +48,7 @@ pnpm dev
 ```bash
 pnpm typecheck       # TypeScript Strict 型別檢查
 pnpm lint            # ESLint 靜態檢查
-pnpm test            # 單元與整合測試（164 tests）
+pnpm test            # 單元與整合測試（173 tests）
 pnpm test:coverage   # 覆蓋率門檻檢查（Shared ≥95%、API ≥85%、Web ≥80%）
 pnpm build           # 全專案正式建置
 pnpm test:e2e        # Playwright E2E（自動啟動本地前後端，涵蓋 Desktop & Mobile）
