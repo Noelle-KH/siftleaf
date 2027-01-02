@@ -142,4 +142,78 @@ describe("useBooks.uploadBook", () => {
     expect(result.current.books).toHaveLength(0);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("FILE_TOO_LARGE"));
   });
+
+  it("supports changeBookStatus, updateBook, toggleStarBook, updateProgress, saveSummary, and deleteBook", async () => {
+    const fetchMock = vi
+      .fn()
+      // changeBookStatus
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...SAMPLE_BOOK, status: "later" }), { status: 200 }),
+      )
+      // updateBook
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...SAMPLE_BOOK, title: "Updated Title" }), { status: 200 }),
+      )
+      // toggleStarBook
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...SAMPLE_BOOK, isStarred: true }), { status: 200 }),
+      )
+      // updateProgress
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ...SAMPLE_BOOK, progressPercent: 80, lastLocation: "page:160" }),
+          { status: 200 },
+        ),
+      )
+      // saveSummary
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...SAMPLE_BOOK, summaryMarkdown: "## Notes" }), {
+          status: 200,
+        }),
+      )
+      // deleteBook
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onStatus = vi.fn();
+    const { result } = renderHook(() => useBooks(onStatus));
+
+    act(() => {
+      result.current.setBooks([SAMPLE_BOOK]);
+    });
+
+    await act(async () => {
+      await result.current.changeBookStatus("b-new", "later");
+    });
+    expect(result.current.books[0]?.status).toBe("later");
+
+    await act(async () => {
+      await result.current.updateBook("b-new", { title: "Updated Title" });
+    });
+    expect(result.current.books[0]?.title).toBe("Updated Title");
+
+    await act(async () => {
+      await result.current.toggleStarBook("b-new", true);
+    });
+    expect(result.current.books[0]?.isStarred).toBe(true);
+
+    await act(async () => {
+      await result.current.updateProgress("b-new", 80, "page:160");
+    });
+    expect(result.current.books[0]?.progressPercent).toBe(80);
+
+    await act(async () => {
+      await result.current.saveSummary("b-new", { area: "Finance", summaryMarkdown: "## Notes" });
+    });
+    expect(result.current.books[0]?.summaryMarkdown).toBe("## Notes");
+
+    let deleted = false;
+    await act(async () => {
+      deleted = await result.current.deleteBook("b-new");
+    });
+    expect(deleted).toBe(true);
+    expect(result.current.books).toHaveLength(0);
+    expect(onStatus).toHaveBeenCalledWith("已刪除書籍");
+  });
 });

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createLruBookCache, InMemoryBookCacheBackend } from "./bookCache";
+import { describe, expect, it, vi } from "vitest";
+import { bookCache, createLruBookCache, InMemoryBookCacheBackend } from "./bookCache";
 
 function makeBuffer(byteLength: number, fill: number): ArrayBuffer {
   const view = new Uint8Array(byteLength);
@@ -56,5 +56,13 @@ describe("createLruBookCache", () => {
 
     await cache.deleteByBookId("b1");
     expect(await cache.get("b1", 40)).toBeNull();
+  });
+
+  it("falls back safely when indexedDB is unavailable on the default bookCache singleton", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    expect(await bookCache.get("b1", 10)).toBeNull();
+    await expect(bookCache.put("b1", 10, makeBuffer(10, 1))).resolves.toBeUndefined();
+    await expect(bookCache.deleteByBookId("b1")).resolves.toBeUndefined();
+    vi.unstubAllGlobals();
   });
 });
