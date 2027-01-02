@@ -8,13 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ACCENT_MODES,
   computeWeightedBookProgress,
   DEFAULT_HIGHLIGHT_PALETTE,
   estimateReadingMinutes,
   projectHighlightsOntoRuns,
   searchBookChapters,
-  THEME_MODES,
   type AccentMode,
   type BookChapterContent,
   type BookFormat,
@@ -27,35 +25,15 @@ import {
   type UpdatePreferencesInput,
 } from "@siftleaf/shared";
 import { HighlightToolbar } from "../annotations/HighlightToolbar";
+import {
+  DEFAULT_TYPOGRAPHY,
+  ReaderAppearancePopover,
+  type LocalTypographySettings,
+} from "./ReaderAppearancePopover";
+import { ReaderFootnotePopover } from "./ReaderFootnotePopover";
+import { ReaderMarkPopover } from "./ReaderMarkPopover";
+import { ReaderShortcutsModal } from "./ReaderShortcutsModal";
 import { useReaderShortcuts } from "./useReaderShortcuts";
-
-const APPEARANCE_THEME_LABELS: Record<ThemeMode, string> = {
-  system: "跟隨系統",
-  light: "淺色",
-  dark: "深色",
-  sepia: "暖紙",
-};
-
-const APPEARANCE_ACCENT_LABELS: Record<AccentMode, string> = {
-  blue: "深海藍",
-  amber: "暖琥珀",
-  sage: "鼠尾草綠",
-  mono: "極簡墨灰",
-};
-
-interface LocalTypographySettings {
-  contentWidth: "56ch" | "66ch" | "80ch" | "100%";
-  paragraphGap: "0.75em" | "1.25em" | "1.75em";
-  textAlign: "left" | "justify";
-  letterSpacing: "0em" | "0.02em" | "0.05em";
-}
-
-const DEFAULT_TYPOGRAPHY: LocalTypographySettings = {
-  contentWidth: "66ch",
-  paragraphGap: "1.25em",
-  textAlign: "left",
-  letterSpacing: "0.02em",
-};
 
 const TYPOGRAPHY_STORAGE_KEY = "siftleaf:reader-typography";
 
@@ -1143,385 +1121,13 @@ export function ReaderShell({
 
       {/* Aa Instant Appearance Popover */}
       {appearanceOpen && appearance && onUpdateAppearance && (
-        <>
-          <div
-            className="fixed inset-0 z-30"
-            aria-hidden="true"
-            onClick={() => setAppearanceOpen(false)}
-          />
-          <div
-            role="dialog"
-            aria-label="閱讀外觀設定"
-            className="absolute top-12 right-4 z-40 w-80 max-h-[80vh] overflow-y-auto p-5 border shadow-lg flex flex-col gap-4 text-xs"
-            style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-strong)",
-              borderRadius: "var(--radius-md)",
-              fontFamily: "var(--font-ui)",
-            }}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">閱讀外觀</span>
-              <div className="inline-flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => updateTypography(DEFAULT_TYPOGRAPHY)}
-                  className="px-1.5 py-0.5 border cursor-pointer"
-                  style={{
-                    borderRadius: "var(--radius-sm)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  重設排版
-                </button>
-                <button
-                  type="button"
-                  aria-label="關閉外觀設定"
-                  onClick={() => setAppearanceOpen(false)}
-                  className="px-1.5 py-0.5 border cursor-pointer"
-                  style={{
-                    borderRadius: "var(--radius-sm)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  關閉
-                </button>
-              </div>
-            </div>
-
-            {appearance.accentColor && (
-              <div className="flex flex-col gap-2.5">
-                <span className="block" style={{ color: "var(--text-secondary)" }}>
-                  強調色
-                </span>
-                <div className="flex items-center gap-3 py-0.5 pl-0.5">
-                  {ACCENT_MODES.map((acc) => (
-                    <button
-                      key={acc}
-                      type="button"
-                      aria-label={`強調色 ${APPEARANCE_ACCENT_LABELS[acc]}`}
-                      onClick={() => onUpdateAppearance({ accentColor: acc })}
-                      className="w-6 h-6 rounded-full cursor-pointer border"
-                      style={{
-                        backgroundColor: `var(--swatch-accent-${acc})`,
-                        borderColor: "var(--border-strong)",
-                        outline:
-                          appearance.accentColor === acc
-                            ? "2px solid var(--accent-primary)"
-                            : "none",
-                        outlineOffset: "2px",
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-col gap-2">
-              <span className="block" style={{ color: "var(--text-secondary)" }}>
-                主題
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {THEME_MODES.map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => onUpdateAppearance({ theme: mode })}
-                    className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 border cursor-pointer whitespace-nowrap"
-                    style={{
-                      borderRadius: "var(--radius-sm)",
-                      borderColor:
-                        appearance.theme === mode
-                          ? "var(--accent-primary)"
-                          : "var(--border-subtle)",
-                      backgroundColor:
-                        appearance.theme === mode ? "var(--accent-subtle)" : "var(--bg-surface)",
-                      color:
-                        appearance.theme === mode ? "var(--accent-primary)" : "var(--text-primary)",
-                    }}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border shrink-0"
-                      style={{
-                        background: `var(--swatch-theme-${mode})`,
-                        borderColor: "var(--border-strong)",
-                      }}
-                      aria-hidden="true"
-                    />
-                    {APPEARANCE_THEME_LABELS[mode]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div
-              className="flex flex-col gap-2 pt-4 border-t"
-              style={{ borderColor: "var(--border-subtle)" }}
-            >
-              <span className="block" style={{ color: "var(--text-secondary)" }}>
-                字體
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ["sans", "無襯線"],
-                    ["serif", "明體"],
-                  ] as const
-                ).map(([font, label]) => (
-                  <button
-                    key={font}
-                    type="button"
-                    onClick={() => onUpdateAppearance({ fontFamily: font })}
-                    className="px-2 py-1.5 border cursor-pointer"
-                    style={{
-                      borderRadius: "var(--radius-sm)",
-                      borderColor:
-                        appearance.fontFamily === font
-                          ? "var(--accent-primary)"
-                          : "var(--border-subtle)",
-                      backgroundColor:
-                        appearance.fontFamily === font
-                          ? "var(--accent-subtle)"
-                          : "var(--bg-surface)",
-                      color:
-                        appearance.fontFamily === font
-                          ? "var(--accent-primary)"
-                          : "var(--text-primary)",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span style={{ color: "var(--text-secondary)" }}>字級</span>
-              <div className="inline-flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="縮小字級"
-                  disabled={appearance.fontSize <= 14}
-                  onClick={() =>
-                    onUpdateAppearance({ fontSize: Math.max(14, appearance.fontSize - 1) })
-                  }
-                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
-                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
-                >
-                  A−
-                </button>
-                <span className="w-10 text-center font-medium">{appearance.fontSize}px</span>
-                <button
-                  type="button"
-                  aria-label="放大字級"
-                  disabled={appearance.fontSize >= 28}
-                  onClick={() =>
-                    onUpdateAppearance({ fontSize: Math.min(28, appearance.fontSize + 1) })
-                  }
-                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
-                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
-                >
-                  A+
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span style={{ color: "var(--text-secondary)" }}>行距</span>
-              <div className="inline-flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="縮小行距"
-                  disabled={appearance.lineHeight <= 1.4}
-                  onClick={() =>
-                    onUpdateAppearance({
-                      lineHeight: Math.max(1.4, Number((appearance.lineHeight - 0.1).toFixed(1))),
-                    })
-                  }
-                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
-                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
-                >
-                  −
-                </button>
-                <span className="w-10 text-center font-medium">
-                  {appearance.lineHeight.toFixed(1)}
-                </span>
-                <button
-                  type="button"
-                  aria-label="增加行距"
-                  disabled={appearance.lineHeight >= 2.2}
-                  onClick={() =>
-                    onUpdateAppearance({
-                      lineHeight: Math.min(2.2, Number((appearance.lineHeight + 0.1).toFixed(1))),
-                    })
-                  }
-                  className="px-2 py-0.5 border cursor-pointer disabled:opacity-40"
-                  style={{ borderRadius: "var(--radius-sm)", borderColor: "var(--border-subtle)" }}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="block" style={{ color: "var(--text-secondary)" }}>
-                欄寬
-              </span>
-              <div className="grid grid-cols-4 gap-1.5">
-                {(
-                  [
-                    ["56ch", "窄"],
-                    ["66ch", "適中"],
-                    ["80ch", "寬"],
-                    ["100%", "全寬"],
-                  ] as const
-                ).map(([w, label]) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => updateTypography({ contentWidth: w })}
-                    className="px-1.5 py-1.5 border cursor-pointer"
-                    style={{
-                      borderRadius: "var(--radius-sm)",
-                      borderColor:
-                        typography.contentWidth === w
-                          ? "var(--accent-primary)"
-                          : "var(--border-subtle)",
-                      backgroundColor:
-                        typography.contentWidth === w
-                          ? "var(--accent-subtle)"
-                          : "var(--bg-surface)",
-                      color:
-                        typography.contentWidth === w
-                          ? "var(--accent-primary)"
-                          : "var(--text-primary)",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="block" style={{ color: "var(--text-secondary)" }}>
-                段落間距
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    ["0.75em", "緊湊"],
-                    ["1.25em", "適中"],
-                    ["1.75em", "寬鬆"],
-                  ] as const
-                ).map(([gap, label]) => (
-                  <button
-                    key={gap}
-                    type="button"
-                    onClick={() => updateTypography({ paragraphGap: gap })}
-                    className="px-2 py-1.5 border cursor-pointer"
-                    style={{
-                      borderRadius: "var(--radius-sm)",
-                      borderColor:
-                        typography.paragraphGap === gap
-                          ? "var(--accent-primary)"
-                          : "var(--border-subtle)",
-                      backgroundColor:
-                        typography.paragraphGap === gap
-                          ? "var(--accent-subtle)"
-                          : "var(--bg-surface)",
-                      color:
-                        typography.paragraphGap === gap
-                          ? "var(--accent-primary)"
-                          : "var(--text-primary)",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="block" style={{ color: "var(--text-secondary)" }}>
-                對齊
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ["left", "靠左"],
-                    ["justify", "左右對齊"],
-                  ] as const
-                ).map(([align, label]) => (
-                  <button
-                    key={align}
-                    type="button"
-                    onClick={() => updateTypography({ textAlign: align })}
-                    className="px-2 py-1.5 border cursor-pointer whitespace-nowrap"
-                    style={{
-                      borderRadius: "var(--radius-sm)",
-                      borderColor:
-                        typography.textAlign === align
-                          ? "var(--accent-primary)"
-                          : "var(--border-subtle)",
-                      backgroundColor:
-                        typography.textAlign === align
-                          ? "var(--accent-subtle)"
-                          : "var(--bg-surface)",
-                      color:
-                        typography.textAlign === align
-                          ? "var(--accent-primary)"
-                          : "var(--text-primary)",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <span className="block" style={{ color: "var(--text-secondary)" }}>
-                字距
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    ["0em", "標準"],
-                    ["0.02em", "微寬"],
-                    ["0.05em", "寬鬆"],
-                  ] as const
-                ).map(([ls, label]) => (
-                  <button
-                    key={ls}
-                    type="button"
-                    onClick={() => updateTypography({ letterSpacing: ls })}
-                    className="px-2 py-1.5 border cursor-pointer whitespace-nowrap"
-                    style={{
-                      borderRadius: "var(--radius-sm)",
-                      borderColor:
-                        typography.letterSpacing === ls
-                          ? "var(--accent-primary)"
-                          : "var(--border-subtle)",
-                      backgroundColor:
-                        typography.letterSpacing === ls
-                          ? "var(--accent-subtle)"
-                          : "var(--bg-surface)",
-                      color:
-                        typography.letterSpacing === ls
-                          ? "var(--accent-primary)"
-                          : "var(--text-primary)",
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </>
+        <ReaderAppearancePopover
+          appearance={appearance}
+          typography={typography}
+          onUpdateAppearance={onUpdateAppearance}
+          onUpdateTypography={updateTypography}
+          onClose={() => setAppearanceOpen(false)}
+        />
       )}
 
       {/* Independent Scrollable 3-Column Area (Overlay Drawers on Mobile < 768px) */}
@@ -1994,231 +1600,36 @@ export function ReaderShell({
       )}
 
       {activeFootnote && (
-        <div
-          ref={footnotePopoverRef}
-          role="dialog"
-          aria-label="註腳說明"
-          data-testid="footnote-popover"
-          className="fixed z-40 w-72 max-w-[85vw] p-3 border shadow-lg space-y-2 text-xs"
-          style={{
-            top: `${activeFootnote.top}px`,
-            left: `${activeFootnote.left}px`,
-            backgroundColor: "var(--bg-elevated)",
-            borderColor: "var(--border-strong)",
-            borderRadius: "var(--radius-md)",
-            color: "var(--text-primary)",
-          }}
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-semibold" style={{ color: "var(--accent-primary)" }}>
-              註腳
-            </span>
-            <button
-              type="button"
-              aria-label="關閉註腳"
-              onClick={() => setActiveFootnote(null)}
-              className="px-1.5 py-0.5 border cursor-pointer"
-              style={{
-                borderRadius: "var(--radius-sm)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              關閉
-            </button>
-          </div>
-          <p className="leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-            {activeFootnote.text}
-          </p>
-          {activeFootnote.targetChapterId && (
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const targetId = activeFootnote.targetChapterId!;
-                  setActiveFootnote(null);
-                  handleSelectChapterById(targetId);
-                }}
-                className="px-2 py-1 text-xs font-medium border cursor-pointer"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  borderColor: "var(--accent-primary)",
-                  backgroundColor: "var(--accent-subtle)",
-                  color: "var(--accent-primary)",
-                }}
-              >
-                前往注釋處 →
-              </button>
-            </div>
-          )}
-        </div>
+        <ReaderFootnotePopover
+          footnote={activeFootnote}
+          popoverRef={footnotePopoverRef}
+          onClose={() => setActiveFootnote(null)}
+          onJumpToChapter={handleSelectChapterById}
+        />
       )}
 
       {activeMarkPopover && (
-        <div
-          ref={markPopoverRef}
-          role="dialog"
-          aria-label="快速編輯劃線"
-          data-testid="mark-quick-popover"
-          className="fixed z-40 w-72 p-3 border shadow-lg space-y-2.5 text-xs"
-          style={{
-            top: `${activeMarkPopover.top}px`,
-            left: `${activeMarkPopover.left}px`,
-            backgroundColor: "var(--bg-elevated)",
-            borderColor: "var(--border-strong)",
-            borderRadius: "var(--radius-md)",
-            color: "var(--text-primary)",
+        <ReaderMarkPopover
+          popover={activeMarkPopover}
+          popoverRef={markPopoverRef}
+          palette={palette}
+          canUpdate={Boolean(onUpdateHighlight)}
+          onChangeColor={(id, colorKey) => {
+            onUpdateHighlight?.(id, { colorKey });
+            setActiveMarkPopover((prev) =>
+              prev ? { ...prev, mark: { ...prev.mark, colorKey } } : null,
+            );
           }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              {[...palette]
-                .sort((a, b) => a.order - b.order)
-                .map((item) => {
-                  const selected = activeMarkPopover.mark.colorKey === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      title={item.label}
-                      aria-label={`改色為 ${item.label}`}
-                      onClick={() => {
-                        onUpdateHighlight?.(activeMarkPopover.mark.id, { colorKey: item.key });
-                        setActiveMarkPopover((prev) =>
-                          prev ? { ...prev, mark: { ...prev.mark, colorKey: item.key } } : null,
-                        );
-                      }}
-                      className="w-5 h-5 rounded-full cursor-pointer"
-                      style={{
-                        backgroundColor: `var(--hl-${item.key}-edge)`,
-                        outline: selected ? "2px solid var(--accent-primary)" : "none",
-                        outlineOffset: "2px",
-                      }}
-                    />
-                  );
-                })}
-            </div>
-            {onDeleteHighlight && (
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteHighlight(activeMarkPopover.mark.id);
-                  setActiveMarkPopover(null);
-                }}
-                className="px-2 py-0.5 border cursor-pointer"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--status-danger)",
-                }}
-              >
-                刪除劃線
-              </button>
-            )}
-          </div>
-
-          {onUpdateHighlight && (
-            <div className="space-y-1.5">
-              <textarea
-                aria-label="快速編輯心得"
-                rows={2}
-                value={activeMarkPopover.noteDraft}
-                onChange={(e) =>
-                  setActiveMarkPopover((prev) =>
-                    prev ? { ...prev, noteDraft: e.target.value } : null,
-                  )
-                }
-                placeholder="輸入個人心得..."
-                className="w-full px-2 py-1 text-xs border"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  backgroundColor: "var(--bg-subtle)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-primary)",
-                }}
-              />
-              <div className="flex justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveMarkPopover(null)}
-                  className="px-2 py-1 border cursor-pointer"
-                  style={{
-                    borderRadius: "var(--radius-sm)",
-                    borderColor: "var(--border-subtle)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateHighlight(activeMarkPopover.mark.id, {
-                      noteMarkdown: activeMarkPopover.noteDraft.trim() || null,
-                    });
-                    setActiveMarkPopover(null);
-                  }}
-                  className="px-2.5 py-1 font-medium cursor-pointer"
-                  style={{
-                    borderRadius: "var(--radius-sm)",
-                    backgroundColor: "var(--accent-primary)",
-                    color: "var(--accent-contrast)",
-                  }}
-                >
-                  儲存心得
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+          onChangeDraft={(noteDraft) =>
+            setActiveMarkPopover((prev) => (prev ? { ...prev, noteDraft } : null))
+          }
+          onSaveNote={(id, noteMarkdown) => onUpdateHighlight?.(id, { noteMarkdown })}
+          onDelete={onDeleteHighlight}
+          onClose={() => setActiveMarkPopover(null)}
+        />
       )}
 
-      {cheatsheetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="快捷鍵速查表"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCheatsheetOpen(false);
-          }}
-        >
-          <div
-            className="w-full max-w-sm p-5 border space-y-2 text-xs shadow-lg"
-            style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-subtle)",
-              borderRadius: "var(--radius-lg)",
-            }}
-          >
-            <div className="flex items-center justify-between pb-1">
-              <h2 className="text-sm font-semibold">快捷鍵速查表</h2>
-              <button
-                type="button"
-                aria-label="關閉快捷鍵速查表"
-                onClick={() => setCheatsheetOpen(false)}
-                className="px-2 py-0.5 border cursor-pointer"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  borderColor: "var(--border-subtle)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                關閉
-              </button>
-            </div>
-            <p>[ / ]：切換左側欄／右側欄</p>
-            <p>↑ / ↓：上下捲動閱讀頁面</p>
-            <p>Space / PageDown / PageUp：向下／向上翻屏捲動</p>
-            <p>← / → 或 J / K：上一章／下一章</p>
-            <p>F：切換極致專注模式</p>
-            <p>S：PDF 區域截圖模式</p>
-            <p>?：顯示／隱藏此速查表</p>
-            <p>Esc：關閉彈窗或退出截圖模式</p>
-          </div>
-        </div>
-      )}
+      {cheatsheetOpen && <ReaderShortcutsModal onClose={() => setCheatsheetOpen(false)} />}
     </div>
   );
 }
