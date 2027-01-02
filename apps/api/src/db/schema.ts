@@ -25,9 +25,9 @@ export const userPreferences = sqliteTable("user_preferences", {
   userId: text("user_id")
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
-  theme: text("theme", { enum: ["light", "dark", "sepia"] })
+  theme: text("theme", { enum: ["system", "light", "dark", "sepia"] })
     .notNull()
-    .default("light"),
+    .default("system"),
   accentColor: text("accent_color", { enum: ["blue", "amber", "sage", "mono"] })
     .notNull()
     .default("sage"),

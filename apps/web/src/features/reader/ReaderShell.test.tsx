@@ -899,5 +899,49 @@ describe("ReaderShell (Focus Mode, Shortcuts & Search)", () => {
     expect(alignLabel.parentElement?.parentElement).toBe(dialog);
     expect(letterSpacingLabel.parentElement?.parentElement).toBe(dialog);
     expect(screen.getByRole("button", { name: "左右對齊" })).toHaveClass("whitespace-nowrap");
+    expect(screen.getByRole("button", { name: "跟隨系統" })).toBeInTheDocument();
+  });
+
+  it("scrolls reading canvas vertically with ArrowDown, ArrowUp, PageDown, PageUp, and Space unless an input is focused", () => {
+    render(<ReaderShell title="Scroll Test" format="epub" chapters={SAMPLE_CHAPTERS} />);
+
+    const main = screen.getByRole("main");
+    const scrollBySpy = vi.fn(({ top }: { top?: number }) => {
+      main.scrollTop += top ?? 0;
+    });
+    main.scrollBy = scrollBySpy as unknown as typeof main.scrollBy;
+
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: 120, behavior: "auto" });
+
+    fireEvent.keyDown(window, { key: "ArrowUp" });
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: -120, behavior: "auto" });
+
+    fireEvent.keyDown(window, { key: "PageDown" });
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: 510, behavior: "smooth" });
+
+    fireEvent.keyDown(window, { key: "PageUp" });
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: -510, behavior: "smooth" });
+
+    fireEvent.keyDown(window, { key: " " });
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: 510, behavior: "smooth" });
+
+    fireEvent.keyDown(window, { key: " ", shiftKey: true });
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: -510, behavior: "smooth" });
+
+    // Disabled inside input
+    scrollBySpy.mockClear();
+    fireEvent.keyDown(window, { key: "[" });
+    const searchInput = screen.getByLabelText("書內全文搜尋");
+    searchInput.focus();
+    fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+    expect(scrollBySpy).not.toHaveBeenCalled();
+
+    // Cheatsheet documents vertical scroll keys
+    searchInput.blur();
+    fireEvent.keyDown(window, { key: "?" });
+    const cheatsheet = screen.getByRole("dialog", { name: /快捷鍵速查表/i });
+    expect(cheatsheet).toHaveTextContent("↑ / ↓");
+    expect(cheatsheet).toHaveTextContent("Space / PageDown / PageUp");
   });
 });

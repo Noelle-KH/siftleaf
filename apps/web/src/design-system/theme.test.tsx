@@ -6,6 +6,7 @@ import { SiftleafLogo } from "./SiftleafLogo";
 function AppearanceProbe() {
   const {
     theme,
+    resolvedTheme,
     accent,
     fontSize,
     lineHeight,
@@ -18,9 +19,13 @@ function AppearanceProbe() {
   return (
     <div>
       <span data-testid="current-theme">{theme}</span>
+      <span data-testid="resolved-theme">{resolvedTheme}</span>
       <span data-testid="current-accent">{accent}</span>
       <span data-testid="current-font-size">{fontSize}</span>
       <span data-testid="current-line-height">{lineHeight}</span>
+      <button type="button" onClick={() => setTheme("system")}>
+        Set System
+      </button>
       <button type="button" onClick={() => setTheme("light")}>
         Set Light
       </button>
@@ -60,20 +65,21 @@ describe("Design System appearance & brand", () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it("applies default light theme and sage accent to documentElement", () => {
+  it("applies default system theme (resolved to light) and sage accent to documentElement", () => {
     render(
       <AppearanceProvider>
         <AppearanceProbe />
       </AppearanceProvider>,
     );
 
-    expect(screen.getByTestId("current-theme")).toHaveTextContent("light");
+    expect(screen.getByTestId("current-theme")).toHaveTextContent("system");
+    expect(screen.getByTestId("resolved-theme")).toHaveTextContent("light");
     expect(screen.getByTestId("current-accent")).toHaveTextContent("sage");
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
   });
 
-  it("follows system prefers-color-scheme dark when no explicit initialTheme is set", () => {
+  it("follows system prefers-color-scheme dark when theme is system", () => {
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query.includes("dark"),
       media: query,
@@ -87,7 +93,8 @@ describe("Design System appearance & brand", () => {
       </AppearanceProvider>,
     );
 
-    expect(screen.getByTestId("current-theme")).toHaveTextContent("dark");
+    expect(screen.getByTestId("current-theme")).toHaveTextContent("system");
+    expect(screen.getByTestId("resolved-theme")).toHaveTextContent("dark");
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
   });
 
@@ -169,8 +176,15 @@ describe("Design System appearance & brand", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(document.documentElement.getAttribute("data-accent")).toBe("blue");
 
+    // Simulate switching explicitly to system mode
+    fireEvent.click(screen.getByText("Set System"));
+    expect(screen.getByTestId("current-theme")).toHaveTextContent("system");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+
     // Simulate logout reset
+    fireEvent.click(screen.getByText("Set Sepia"));
     fireEvent.click(screen.getByText("Reset System"));
+    expect(screen.getByTestId("current-theme")).toHaveTextContent("system");
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
     expect(document.documentElement.getAttribute("data-accent")).toBe("sage");
 

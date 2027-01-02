@@ -44,7 +44,7 @@ export type UpdateBookInput = z.infer<typeof UpdateBookInputSchema>;
 export const UpdateProgressInputSchema = z
   .object({
     progressPercent: z.number().min(0).max(100),
-    lastLocation: z.string().min(1).max(1000),
+    lastLocation: z.string().max(1000),
   })
   .strict();
 export type UpdateProgressInput = z.infer<typeof UpdateProgressInputSchema>;

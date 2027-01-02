@@ -32,8 +32,8 @@ describe("M2 book & progress schemas", () => {
 
   it("enforces progressPercent in 0..100 and positive session duration", () => {
     expect(
-      UpdateProgressInputSchema.parse({ progressPercent: 0, lastLocation: "p1" }).progressPercent,
-    ).toBe(0);
+      UpdateProgressInputSchema.parse({ progressPercent: 0, lastLocation: "" }).lastLocation,
+    ).toBe("");
     expect(
       UpdateProgressInputSchema.parse({ progressPercent: 100, lastLocation: "p10" })
         .progressPercent,

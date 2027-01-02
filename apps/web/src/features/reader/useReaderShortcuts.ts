@@ -8,6 +8,8 @@ export interface ReaderShortcutHandlers {
   onToggleCheatsheet: () => void;
   onPrevPage?: () => void;
   onNextPage?: () => void;
+  onScrollBy?: (deltaY: number, smooth?: boolean) => void;
+  getPageScrollStep?: () => number;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -19,6 +21,12 @@ function isEditableElement(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
+function isInteractiveControl(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return tag === "button" || tag === "a";
+}
+
 export function useReaderShortcuts(handlers: ReaderShortcutHandlers): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -28,7 +36,25 @@ export function useReaderShortcuts(handlers: ReaderShortcutHandlers): void {
       }
 
       const key = event.key;
-      if (key === "[") {
+      if (key === "ArrowDown" && handlers.onScrollBy) {
+        event.preventDefault();
+        handlers.onScrollBy(120, false);
+      } else if (key === "ArrowUp" && handlers.onScrollBy) {
+        event.preventDefault();
+        handlers.onScrollBy(-120, false);
+      } else if (key === "PageDown" && handlers.onScrollBy) {
+        event.preventDefault();
+        const step = handlers.getPageScrollStep?.() ?? 510;
+        handlers.onScrollBy(step, true);
+      } else if (key === "PageUp" && handlers.onScrollBy) {
+        event.preventDefault();
+        const step = handlers.getPageScrollStep?.() ?? 510;
+        handlers.onScrollBy(-step, true);
+      } else if (key === " " && handlers.onScrollBy && !isInteractiveControl(event.target)) {
+        event.preventDefault();
+        const step = handlers.getPageScrollStep?.() ?? 510;
+        handlers.onScrollBy(event.shiftKey ? -step : step, true);
+      } else if (key === "[") {
         event.preventDefault();
         handlers.onToggleLeftSidebar();
       } else if (key === "]") {

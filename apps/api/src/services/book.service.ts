@@ -266,7 +266,7 @@ export class BookService {
       .update(books)
       .set({
         progressPercent: validated.progressPercent,
-        lastLocation: validated.lastLocation,
+        lastLocation: validated.lastLocation.trim() ? validated.lastLocation : null,
         lastReadAt: nowIso,
       })
       .where(and(eq(books.userId, userId), eq(books.id, bookId)));

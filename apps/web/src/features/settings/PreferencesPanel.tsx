@@ -18,6 +18,7 @@ export interface PreferencesPanelProps {
 }
 
 const THEME_LABELS: Record<ThemeMode, string> = {
+  system: "跟隨系統",
   light: "淺色",
   dark: "深色",
   sepia: "暖紙",
@@ -119,7 +120,7 @@ export function PreferencesPanel({ preferences, onUpdate }: PreferencesPanelProp
               <span
                 className="w-3.5 h-3.5 rounded-full border shrink-0"
                 style={{
-                  backgroundColor: `var(--swatch-theme-${mode})`,
+                  background: `var(--swatch-theme-${mode})`,
                   borderColor: "var(--border-strong)",
                 }}
                 aria-hidden="true"

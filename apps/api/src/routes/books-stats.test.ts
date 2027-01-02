@@ -263,7 +263,7 @@ describe("M2 Books, Range Streaming & Reading Stats API", () => {
     });
     const { id } = created.json() as { id: string };
 
-    // Progress update
+    // Progress update & manual completion / reset
     const progRes = await app.inject({
       method: "PUT",
       url: `/api/books/${id}/progress`,
@@ -272,6 +272,27 @@ describe("M2 Books, Range Streaming & Reading Stats API", () => {
     });
     expect(progRes.statusCode).toBe(200);
     expect(progRes.json()).toMatchObject({ progressPercent: 100, lastLocation: "page:120" });
+
+    const resetRes = await app.inject({
+      method: "PUT",
+      url: `/api/books/${id}/progress`,
+      headers: { cookie: cookieA },
+      payload: { progressPercent: 0, lastLocation: "" },
+    });
+    expect(resetRes.statusCode).toBe(200);
+    expect(resetRes.json()).toMatchObject({ progressPercent: 0, lastLocation: null });
+
+    const completeRes = await app.inject({
+      method: "PUT",
+      url: `/api/books/${id}/progress`,
+      headers: { cookie: cookieA },
+      payload: { progressPercent: 100, lastLocation: "manual:completed" },
+    });
+    expect(completeRes.statusCode).toBe(200);
+    expect(completeRes.json()).toMatchObject({
+      progressPercent: 100,
+      lastLocation: "manual:completed",
+    });
 
     // Record sessions: today (300s), 3 days ago (600s), 20 days ago (900s), 60 days ago (1200s)
     const dayMs = 24 * 60 * 60 * 1000;
