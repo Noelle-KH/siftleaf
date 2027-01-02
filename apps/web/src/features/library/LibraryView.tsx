@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { BOOK_STATUSES, type Book, type BookFormat, type BookStatus } from "@siftleaf/shared";
 import { apiUrl } from "../../lib/api";
 
@@ -15,6 +15,7 @@ export interface LibraryViewProps {
   onChangeStatus: (bookId: string, status: BookStatus) => void;
   onEditBook?: (bookId: string, patch: BookMetadataPatch) => void;
   onToggleStar?: (bookId: string, isStarred: boolean) => void;
+  onSetBookProgress?: (bookId: string, progressPercent: number, lastLocation: string) => void;
   onDeleteBook?: (bookId: string) => void;
   onUploadClick?: () => void;
   onDropFiles?: (files: File[]) => void;
@@ -54,6 +55,7 @@ export function LibraryView({
   onChangeStatus,
   onEditBook,
   onToggleStar,
+  onSetBookProgress,
   onDeleteBook,
   onUploadClick,
   onDropFiles,
@@ -70,6 +72,7 @@ export function LibraryView({
   const [sortBy, setSortBy] = useState<SortKey>("recent");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [menuOpenBookId, setMenuOpenBookId] = useState<string | null>(null);
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editAuthor, setEditAuthor] = useState("");
@@ -133,13 +136,164 @@ export function LibraryView({
     });
   }, [books, activeStatus, formatFilter, starredOnly, activeTag, query, sortBy]);
 
+  useEffect(() => {
+    if (!menuOpenBookId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpenBookId(null);
+        setConfirmDeleteId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuOpenBookId]);
+
   const startEditing = (book: Book) => {
     setConfirmDeleteId(null);
+    setMenuOpenBookId(null);
     setEditingBookId(book.id);
     setEditTitle(book.title);
     setEditAuthor(book.author);
     setEditArea(book.area ?? "");
     setEditTags(book.tags.join(", "));
+  };
+
+  const renderMoreMenu = (book: Book, pct: number, isShelf: boolean) => {
+    const isMenuOpen = menuOpenBookId === book.id;
+    const isConfirmingDelete = confirmDeleteId === book.id;
+    const hasMenuItems = Boolean(onEditBook || onSetBookProgress || onDeleteBook);
+    if (!hasMenuItems) return null;
+
+    return (
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          aria-label={`更多操作 ${book.title}`}
+          aria-haspopup="menu"
+          aria-expanded={isMenuOpen}
+          onClick={() => {
+            setConfirmDeleteId(null);
+            setMenuOpenBookId((prev) => (prev === book.id ? null : book.id));
+          }}
+          className="px-2 py-1 text-xs border cursor-pointer leading-none"
+          style={{
+            borderRadius: "var(--radius-sm)",
+            borderColor: isMenuOpen ? "var(--accent-primary)" : "var(--border-subtle)",
+            backgroundColor: isMenuOpen ? "var(--accent-subtle)" : "transparent",
+            color: isMenuOpen ? "var(--accent-primary)" : "var(--text-secondary)",
+          }}
+        >
+          ⋯
+        </button>
+
+        {isMenuOpen && (
+          <div
+            role="menu"
+            aria-label={`${book.title} 操作選單`}
+            className="absolute right-0 top-full mt-1 z-30 w-36 py-1 border shadow-lg text-xs"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-strong)",
+              borderRadius: "var(--radius-md)",
+            }}
+          >
+            {onEditBook && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  if (editingBookId === book.id && !isShelf) {
+                    setEditingBookId(null);
+                    setMenuOpenBookId(null);
+                  } else {
+                    if (isShelf) setViewMode("list");
+                    startEditing(book);
+                  }
+                }}
+                className="w-full text-left px-3 py-1.5 cursor-pointer hover:opacity-80"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {editingBookId === book.id && !isShelf ? "收合編輯" : "編輯資訊"}
+              </button>
+            )}
+            {onSetBookProgress && pct < 100 && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpenBookId(null);
+                  onSetBookProgress(book.id, 100, book.lastLocation || "manual:completed");
+                }}
+                className="w-full text-left px-3 py-1.5 cursor-pointer hover:opacity-80"
+                style={{ color: "var(--text-primary)" }}
+              >
+                標記已讀完
+              </button>
+            )}
+            {onSetBookProgress && pct > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpenBookId(null);
+                  onSetBookProgress(book.id, 0, "");
+                }}
+                className="w-full text-left px-3 py-1.5 cursor-pointer hover:opacity-80"
+                style={{ color: "var(--text-primary)" }}
+              >
+                重設進度
+              </button>
+            )}
+            {onDeleteBook && (
+              <div className="mt-1 pt-1 border-t" style={{ borderColor: "var(--border-subtle)" }}>
+                {isConfirmingDelete ? (
+                  <div className="px-2 py-1 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteId(null);
+                        setMenuOpenBookId(null);
+                        onDeleteBook(book.id);
+                      }}
+                      className="flex-1 px-2 py-1 text-[11px] font-medium cursor-pointer"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        backgroundColor: "var(--status-danger)",
+                        color: "var(--accent-contrast)",
+                      }}
+                    >
+                      確認刪除
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-1 text-[11px] border cursor-pointer"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => setConfirmDeleteId(book.id)}
+                    className="w-full text-left px-3 py-1.5 cursor-pointer hover:opacity-80"
+                    style={{ color: "var(--status-danger)" }}
+                  >
+                    刪除
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const handleSectionDragEnter = (e: DragEvent<HTMLElement>) => {
@@ -187,6 +341,16 @@ export function LibraryView({
       onDrop={handleSectionDrop}
       className="relative space-y-4"
     >
+      {menuOpenBookId && (
+        <div
+          className="fixed inset-0 z-20"
+          aria-hidden="true"
+          onClick={() => {
+            setMenuOpenBookId(null);
+            setConfirmDeleteId(null);
+          }}
+        />
+      )}
       {isDraggingFiles && (
         <div
           data-testid="library-drop-overlay"
@@ -403,7 +567,7 @@ export function LibraryView({
             return (
               <li
                 key={book.id}
-                className="border overflow-hidden flex flex-col justify-between"
+                className="relative border flex flex-col justify-between"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
@@ -420,6 +584,8 @@ export function LibraryView({
                     style={{
                       backgroundColor: "var(--bg-subtle)",
                       borderColor: "var(--border-subtle)",
+                      borderTopLeftRadius: "var(--radius-md)",
+                      borderTopRightRadius: "var(--radius-md)",
                     }}
                   >
                     {book.hasCover ? (
@@ -446,40 +612,11 @@ export function LibraryView({
                     )}
                   </div>
                   <div className="p-3 space-y-1">
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div
-                        className="text-xs font-semibold line-clamp-2 flex-1"
-                        style={{ color: "var(--text-primary)" }}
-                      >
-                        {book.title}
-                      </div>
-                      {onToggleStar && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          aria-label={
-                            book.isStarred ? `取消星號 ${book.title}` : `加入星號 ${book.title}`
-                          }
-                          aria-pressed={Boolean(book.isStarred)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleStar(book.id, !book.isStarred);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onToggleStar(book.id, !book.isStarred);
-                            }
-                          }}
-                          className="text-sm leading-none cursor-pointer shrink-0"
-                          style={{
-                            color: book.isStarred ? "var(--accent-primary)" : "var(--text-muted)",
-                          }}
-                        >
-                          {book.isStarred ? "★" : "☆"}
-                        </span>
-                      )}
+                    <div
+                      className="text-xs font-semibold line-clamp-2"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {book.title}
                     </div>
                     <div
                       className="text-[11px] truncate"
@@ -489,6 +626,51 @@ export function LibraryView({
                     </div>
                   </div>
                 </button>
+                <div
+                  className="px-2.5 py-2 border-t flex items-center justify-between gap-1.5"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <select
+                    aria-label={`變更狀態 ${book.title}`}
+                    value={book.status}
+                    onChange={(e) => onChangeStatus(book.id, e.target.value as BookStatus)}
+                    className="px-1.5 py-0.5 text-[11px] border cursor-pointer min-w-0"
+                    style={{
+                      borderRadius: "var(--radius-sm)",
+                      backgroundColor: "var(--bg-subtle)",
+                      borderColor: "var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    <option value="inbox">Inbox</option>
+                    <option value="later">Later</option>
+                    <option value="archive">Archive</option>
+                  </select>
+                  <div className="inline-flex items-center gap-1 shrink-0">
+                    {onToggleStar && (
+                      <button
+                        type="button"
+                        aria-label={
+                          book.isStarred ? `取消星號 ${book.title}` : `加入星號 ${book.title}`
+                        }
+                        aria-pressed={Boolean(book.isStarred)}
+                        onClick={() => onToggleStar(book.id, !book.isStarred)}
+                        className="px-1.5 py-0.5 text-xs border cursor-pointer leading-none"
+                        style={{
+                          borderRadius: "var(--radius-sm)",
+                          borderColor: book.isStarred
+                            ? "var(--accent-primary)"
+                            : "var(--border-subtle)",
+                          backgroundColor: book.isStarred ? "var(--accent-subtle)" : "transparent",
+                          color: book.isStarred ? "var(--accent-primary)" : "var(--text-muted)",
+                        }}
+                      >
+                        {book.isStarred ? "★" : "☆"}
+                      </button>
+                    )}
+                    {renderMoreMenu(book, pct, true)}
+                  </div>
+                </div>
               </li>
             );
           })}
@@ -497,7 +679,6 @@ export function LibraryView({
         <ul className="space-y-2.5">
           {filtered.map((book) => {
             const pct = Math.max(0, Math.min(100, Math.round(book.progressPercent)));
-            const isConfirmingDelete = confirmDeleteId === book.id;
             const isEditing = editingBookId === book.id;
             return (
               <li
@@ -602,7 +783,7 @@ export function LibraryView({
                     </div>
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {onToggleStar && (
                       <button
                         type="button"
@@ -611,7 +792,7 @@ export function LibraryView({
                         }
                         aria-pressed={Boolean(book.isStarred)}
                         onClick={() => onToggleStar(book.id, !book.isStarred)}
-                        className="px-2 py-1 text-xs border cursor-pointer"
+                        className="px-2 py-1 text-xs border cursor-pointer leading-none"
                         style={{
                           borderRadius: "var(--radius-sm)",
                           borderColor: book.isStarred
@@ -624,107 +805,23 @@ export function LibraryView({
                         {book.isStarred ? "★" : "☆"}
                       </button>
                     )}
-                    {onEditBook && (
-                      <button
-                        type="button"
-                        onClick={() => (isEditing ? setEditingBookId(null) : startEditing(book))}
-                        className="px-2.5 py-1 text-xs border cursor-pointer"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          borderColor: isEditing ? "var(--accent-primary)" : "var(--border-subtle)",
-                          color: isEditing ? "var(--accent-primary)" : "var(--text-secondary)",
-                        }}
-                      >
-                        {isEditing ? "收合編輯" : "編輯"}
-                      </button>
-                    )}
-                    {book.status !== "inbox" && (
-                      <button
-                        type="button"
-                        onClick={() => onChangeStatus(book.id, "inbox")}
-                        className="px-2.5 py-1 text-xs border cursor-pointer"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        移回 Inbox
-                      </button>
-                    )}
-                    {book.status !== "later" && (
-                      <button
-                        type="button"
-                        onClick={() => onChangeStatus(book.id, "later")}
-                        className="px-2.5 py-1 text-xs border cursor-pointer"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        移至稍後
-                      </button>
-                    )}
-                    {book.status !== "archive" && (
-                      <button
-                        type="button"
-                        onClick={() => onChangeStatus(book.id, "archive")}
-                        className="px-2.5 py-1 text-xs border cursor-pointer"
-                        style={{
-                          borderRadius: "var(--radius-sm)",
-                          borderColor: "var(--border-subtle)",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        封存
-                      </button>
-                    )}
-                    {onDeleteBook &&
-                      (isConfirmingDelete ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmDeleteId(null);
-                              onDeleteBook(book.id);
-                            }}
-                            className="px-2.5 py-1 text-xs font-medium cursor-pointer"
-                            style={{
-                              borderRadius: "var(--radius-sm)",
-                              backgroundColor: "var(--status-danger)",
-                              color: "var(--accent-contrast)",
-                            }}
-                          >
-                            確認刪除
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-2 py-1 text-xs border cursor-pointer"
-                            style={{
-                              borderRadius: "var(--radius-sm)",
-                              borderColor: "var(--border-subtle)",
-                              color: "var(--text-secondary)",
-                            }}
-                          >
-                            取消
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(book.id)}
-                          className="px-2.5 py-1 text-xs border cursor-pointer"
-                          style={{
-                            borderRadius: "var(--radius-sm)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--status-danger)",
-                          }}
-                        >
-                          刪除
-                        </button>
-                      ))}
+                    <select
+                      aria-label={`變更狀態 ${book.title}`}
+                      value={book.status}
+                      onChange={(e) => onChangeStatus(book.id, e.target.value as BookStatus)}
+                      className="px-2 py-1 text-xs border cursor-pointer"
+                      style={{
+                        borderRadius: "var(--radius-sm)",
+                        backgroundColor: "var(--bg-subtle)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <option value="inbox">Inbox</option>
+                      <option value="later">Later</option>
+                      <option value="archive">Archive</option>
+                    </select>
+                    {renderMoreMenu(book, pct, false)}
                   </div>
                 </div>
 

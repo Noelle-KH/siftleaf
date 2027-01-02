@@ -104,17 +104,21 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await expect(page.locator("html")).toHaveAttribute("data-accent", "sage");
     await expect(page.locator("html")).toHaveAttribute("data-font", "serif");
 
-    // Reset back to light / blue / sans for clean visual baseline
+    // Verify system theme option & reset back to light / blue / sans for clean visual baseline
     await page.getByRole("button", { name: "設定" }).click();
     await expect(page.getByText("目前已設定金鑰：sk-proj-...8a2f")).toBeVisible();
+    await page.getByRole("button", { name: /跟隨系統/ }).click();
     await page.getByRole("button", { name: /淺色/ }).click();
     await page.getByRole("button", { name: /沉穩藍/ }).click();
     await page.getByRole("button", { name: "無襯線（預設）" }).click();
     await page.getByRole("button", { name: "分頁模式" }).click();
 
-    // Logout returns to LoginView
+    // Logout returns to LoginView and follows OS dark mode when emulated
+    await page.emulateMedia({ colorScheme: "dark" });
     await page.getByRole("button", { name: "登出" }).click();
     await expect(page.getByRole("link", { name: /使用 Google 帳號登入/i })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.emulateMedia({ colorScheme: "light" });
   });
 
   test("Journey 2: Real EPUB Upload, Library Flow, Focus Reader, Search, Selection Highlight/AI/Filter/Delete & Obsidian Export Download (FR-02, FR-03, FR-04, FR-06, FR-07, FR-08, FR-09)", async ({
@@ -138,30 +142,53 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     // Library Inbox -> Later -> Archive -> Inbox transitions
     const inboxRow = page.locator("li", { hasText: epubTitle });
     await expect(inboxRow).toBeVisible();
-    await inboxRow.getByRole("button", { name: "移至稍後" }).click();
+    await inboxRow.getByLabel(`變更狀態 ${epubTitle}`).selectOption("later");
     await expect(inboxRow).toBeHidden();
 
     await page.getByRole("tab", { name: /Later/i }).click();
     await expect(page.locator("li", { hasText: epubTitle })).toBeVisible();
-    await page.locator("li", { hasText: epubTitle }).getByRole("button", { name: "封存" }).click();
+    await page
+      .locator("li", { hasText: epubTitle })
+      .getByLabel(`變更狀態 ${epubTitle}`)
+      .selectOption("archive");
 
     await page.getByRole("tab", { name: /Archive/i }).click();
     await expect(page.locator("li", { hasText: epubTitle })).toBeVisible();
     await page
       .locator("li", { hasText: epubTitle })
-      .getByRole("button", { name: "移回 Inbox" })
-      .click();
+      .getByLabel(`變更狀態 ${epubTitle}`)
+      .selectOption("inbox");
 
     await page.getByRole("tab", { name: /Inbox/i }).click();
-    await page
-      .locator("li", { hasText: epubTitle })
-      .getByRole("button", { name: new RegExp(`^${epubTitle}`) })
-      .click();
+
+    // Star toggle + starred-only filter + library search + manual mark completed / reset progress
+    const targetRow = page.locator("li", { hasText: epubTitle });
+    await targetRow.getByRole("button", { name: new RegExp(`加入星號 ${epubTitle}`) }).click();
+    await page.getByRole("button", { name: "★ 僅看星號" }).click();
+    await expect(targetRow).toBeVisible();
+    await page.getByLabel("搜尋書庫").fill(epubTitle);
+    await expect(targetRow).toBeVisible();
+    await targetRow.getByRole("button", { name: `更多操作 ${epubTitle}` }).click();
+    await targetRow.getByRole("menuitem", { name: "標記已讀完" }).click();
+    await expect(targetRow).toContainText("100%");
+    await targetRow.getByRole("button", { name: `更多操作 ${epubTitle}` }).click();
+    await targetRow.getByRole("menuitem", { name: "重設進度" }).click();
+    await expect(targetRow).toContainText("0%");
+    await page.getByLabel("搜尋書庫").fill("");
+    await page.getByRole("button", { name: "★ 僅看星號" }).click();
+
+    await targetRow.getByRole("button", { name: new RegExp(`^${epubTitle}`) }).click();
 
     // Reader opens in Focus Mode and renders REAL uploaded EPUB Chapter 1
     const shell = page.getByTestId("reader-shell");
     await expect(shell).toHaveAttribute("data-focus-mode", "true");
     await expect(page.getByTestId("active-chapter")).toContainText("EPUB Chapter One: Compounding");
+
+    // Keyboard ? cheatsheet shows vertical scroll shortcuts
+    await page.keyboard.press("?");
+    const cheatsheet = page.getByRole("dialog", { name: /快捷鍵速查表/i });
+    await expect(cheatsheet).toContainText("↑ / ↓");
+    await page.keyboard.press("Escape");
 
     // Keyboard shortcuts: '[' opens left sidebar, '?' opens cheatsheet, input guard works
     await page.keyboard.press("[");
@@ -277,10 +304,11 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
     await page.getByRole("button", { name: "閱讀統計" }).click();
     await expect(page.getByText("已完讀書籍")).toBeVisible();
 
-    // Clean up test EPUB (2-step confirm)
+    // Clean up test EPUB (2-step confirm inside more-actions menu)
     await page.getByRole("button", { name: "書庫" }).click();
     const epubRow = page.locator("li", { hasText: epubTitle });
-    await epubRow.getByRole("button", { name: "刪除" }).click();
+    await epubRow.getByRole("button", { name: `更多操作 ${epubTitle}` }).click();
+    await epubRow.getByRole("menuitem", { name: "刪除" }).click();
     await epubRow.getByRole("button", { name: "確認刪除" }).click();
     await expect(epubRow).toBeHidden();
   });
@@ -427,7 +455,8 @@ test.describe.serial("Siftleaf MVP Complete User Journeys (FR-01 to FR-09)", () 
 
     await page.getByRole("button", { name: "書庫" }).click();
     const pdfRow = page.locator("li", { hasText: pdfTitle });
-    await pdfRow.getByRole("button", { name: "刪除" }).click();
+    await pdfRow.getByRole("button", { name: `更多操作 ${pdfTitle}` }).click();
+    await pdfRow.getByRole("menuitem", { name: "刪除" }).click();
     await pdfRow.getByRole("button", { name: "確認刪除" }).click();
     await expect(pdfRow).toBeHidden();
   });

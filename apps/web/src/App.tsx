@@ -484,6 +484,20 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
     [selectedBookId, updateProgress],
   );
 
+  const handleSetBookProgress = useCallback(
+    async (bookId: string, progressPercent: number, lastLocation: string) => {
+      await updateProgress(bookId, progressPercent, lastLocation);
+      setStatusMessage(progressPercent >= 100 ? "已標記為已讀完" : "已重設閱讀進度");
+      if (!skipInitialFetch) {
+        const statsRes = await fetch(apiUrl("/api/stats"), { credentials: "include" });
+        if (statsRes.ok) {
+          setStats((await statsRes.json()) as ReadingStats);
+        }
+      }
+    },
+    [skipInitialFetch, updateProgress],
+  );
+
   const handleTogglePdfTextView = async () => {
     if (!activeBook || activeBook.format !== "pdf") return;
     const currentPage = parsePdfPageFromLocation(activeBook.lastLocation);
@@ -844,6 +858,7 @@ function Workbench({ initialUser, skipInitialFetch = false }: AppProps) {
             onChangeStatus={(bookId, status) => void changeBookStatus(bookId, status)}
             onEditBook={(bookId, patch) => void updateBook(bookId, patch)}
             onToggleStar={(bookId, starred) => void toggleStarBook(bookId, starred)}
+            onSetBookProgress={(bookId, pct, loc) => void handleSetBookProgress(bookId, pct, loc)}
             onDeleteBook={(bookId) => void handleDeleteBook(bookId)}
             onUploadClick={() => setShowUploadModal(true)}
             onDropFiles={

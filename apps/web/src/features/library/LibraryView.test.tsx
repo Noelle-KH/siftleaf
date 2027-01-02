@@ -51,8 +51,10 @@ describe("LibraryView", () => {
     expect(screen.getByText("Quantitative Trading")).toBeInTheDocument();
     expect(screen.queryByText("Deep Work")).not.toBeInTheDocument();
 
-    // Move to Later
-    fireEvent.click(screen.getByRole("button", { name: "移至稍後" }));
+    // Move to Later via status select
+    fireEvent.change(screen.getByLabelText("變更狀態 Quantitative Trading"), {
+      target: { value: "later" },
+    });
     expect(onChangeStatus).toHaveBeenCalledWith("b1", "later");
 
     // Open book
@@ -93,9 +95,9 @@ describe("LibraryView", () => {
     expect(items[0]).toHaveTextContent("Deep Work");
     expect(items[1]).toHaveTextContent("Quantitative Trading");
 
-    // Two-step delete confirmation prevents accidental deletion
-    const deleteBtns = screen.getAllByRole("button", { name: "刪除" });
-    fireEvent.click(deleteBtns[0]!);
+    // Two-step delete confirmation inside more-actions menu prevents accidental deletion
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Deep Work" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "刪除" }));
     expect(onDeleteBook).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "確認刪除" }));
@@ -132,8 +134,9 @@ describe("LibraryView", () => {
     expect(screen.getByText("Quantitative Trading")).toBeInTheDocument();
     expect(screen.queryByText("Deep Work")).not.toBeInTheDocument();
 
-    // Click inline edit on Quantitative Trading
-    fireEvent.click(screen.getByRole("button", { name: "編輯" }));
+    // Open inline edit via more-actions menu on Quantitative Trading
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Quantitative Trading" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "編輯資訊" }));
     fireEvent.change(screen.getByLabelText("編輯書名"), {
       target: { value: "Quantitative Trading (2nd Ed)" },
     });
@@ -170,7 +173,8 @@ describe("LibraryView", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "編輯" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Quantitative Trading" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "編輯資訊" }));
     fireEvent.click(screen.getByRole("button", { name: "套用領域 Product" }));
     fireEvent.click(screen.getByRole("button", { name: "切換標籤 strategy" }));
     fireEvent.click(screen.getByRole("button", { name: "儲存" }));
@@ -256,5 +260,82 @@ describe("LibraryView", () => {
     fireEvent.click(screen.getByRole("button", { name: "★ 僅看星號" }));
     expect(screen.getByText("Alpha Starred")).toBeInTheDocument();
     expect(screen.queryByText("Quantitative Trading")).not.toBeInTheDocument();
+  });
+
+  it("supports independent mark-completed and reset-progress actions in more-actions menu", () => {
+    const onSetBookProgress = vi.fn();
+    const books = [
+      { ...SAMPLE_BOOKS[0]!, progressPercent: 45, lastLocation: "chapter:ch2" },
+      {
+        ...SAMPLE_BOOKS[1]!,
+        id: "b-zero",
+        title: "Unread Book",
+        status: "inbox" as const,
+        progressPercent: 0,
+        lastLocation: null,
+      },
+      {
+        ...SAMPLE_BOOKS[1]!,
+        id: "b-done",
+        title: "Finished Book",
+        status: "inbox" as const,
+        progressPercent: 100,
+        lastLocation: "manual:completed",
+      },
+    ];
+
+    render(
+      <LibraryView
+        books={books}
+        onOpenBook={vi.fn()}
+        onChangeStatus={vi.fn()}
+        onSetBookProgress={onSetBookProgress}
+      />,
+    );
+
+    // Mid-progress book (45%) has BOTH mark-completed and reset-progress independently
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Quantitative Trading" }));
+    expect(screen.getByRole("menuitem", { name: "標記已讀完" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "重設進度" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "重設進度" }));
+    expect(onSetBookProgress).toHaveBeenCalledWith("b1", 0, "");
+
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Quantitative Trading" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "標記已讀完" }));
+    expect(onSetBookProgress).toHaveBeenCalledWith("b1", 100, "chapter:ch2");
+
+    // 0% book shows only mark-completed
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Unread Book" }));
+    expect(screen.getByRole("menuitem", { name: "標記已讀完" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "重設進度" })).not.toBeInTheDocument();
+
+    // 100% book shows only reset-progress
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Finished Book" }));
+    expect(screen.queryByRole("menuitem", { name: "標記已讀完" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "重設進度" })).toBeInTheDocument();
+  });
+
+  it("renders status select, star toggle, and more-actions menu cleanly in bookshelf grid view", () => {
+    const onChangeStatus = vi.fn();
+    const onSetBookProgress = vi.fn();
+    render(
+      <LibraryView
+        books={[SAMPLE_BOOKS[0]!]}
+        onOpenBook={vi.fn()}
+        onChangeStatus={onChangeStatus}
+        onToggleStar={vi.fn()}
+        onSetBookProgress={onSetBookProgress}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "書架" }));
+    fireEvent.change(screen.getByLabelText("變更狀態 Quantitative Trading"), {
+      target: { value: "archive" },
+    });
+    expect(onChangeStatus).toHaveBeenCalledWith("b1", "archive");
+
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 Quantitative Trading" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "重設進度" }));
+    expect(onSetBookProgress).toHaveBeenCalledWith("b1", 0, "");
   });
 });

@@ -59,6 +59,7 @@
   --scrollbar-thumb-hover: rgba(107, 114, 128, 0.5);
 
   /* Theme & Accent Preview Swatches (for UI selectors) */
+  --swatch-theme-system: linear-gradient(135deg, #ffffff 50%, #181a1e 50%);
   --swatch-theme-light: #ffffff;
   --swatch-theme-dark: #181a1e;
   --swatch-theme-sepia: #f6f1e7;

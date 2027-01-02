@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -16,8 +15,11 @@ import {
   type ThemeMode,
 } from "@siftleaf/shared";
 
+export type ResolvedThemeMode = "light" | "dark" | "sepia";
+
 export interface AppearanceContextValue {
   theme: ThemeMode;
+  resolvedTheme: ResolvedThemeMode;
   accent: AccentMode;
   fontFamily: FontFamily;
   fontSize: number;
@@ -32,11 +34,18 @@ export interface AppearanceContextValue {
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 
-function detectSystemTheme(): ThemeMode {
+function detectSystemScheme(): "light" | "dark" {
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : DEFAULT_THEME;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
-  return DEFAULT_THEME;
+  return "light";
+}
+
+export function resolveTheme(
+  theme: ThemeMode,
+  systemScheme: "light" | "dark" = detectSystemScheme(),
+): ResolvedThemeMode {
+  return theme === "system" ? systemScheme : theme;
 }
 
 export function applyAppearance(
@@ -45,9 +54,10 @@ export function applyAppearance(
   fontFamily: FontFamily = "sans",
   fontSize = 18,
   lineHeight = 1.8,
+  systemScheme: "light" | "dark" = detectSystemScheme(),
 ): void {
   if (typeof document === "undefined") return;
-  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.setAttribute("data-theme", resolveTheme(theme, systemScheme));
   document.documentElement.setAttribute("data-accent", accent);
   document.documentElement.setAttribute("data-font", fontFamily);
   document.documentElement.style.setProperty("--reader-font-size", `${fontSize}px`);
@@ -64,39 +74,38 @@ export interface AppearanceProviderProps {
 }
 
 export function AppearanceProvider({
-  initialTheme,
+  initialTheme = DEFAULT_THEME,
   initialAccent = DEFAULT_ACCENT,
   initialFontFamily = "sans",
   initialFontSize = 18,
   initialLineHeight = 1.8,
   children,
 }: AppearanceProviderProps) {
-  const hasExplicitThemeRef = useRef(initialTheme !== undefined);
-  const [theme, setThemeState] = useState<ThemeMode>(() => initialTheme ?? detectSystemTheme());
+  const [theme, setThemeState] = useState<ThemeMode>(initialTheme);
+  const [systemScheme, setSystemScheme] = useState<"light" | "dark">(() => detectSystemScheme());
   const [accent, setAccentState] = useState<AccentMode>(initialAccent);
   const [fontFamily, setFontFamilyState] = useState<FontFamily>(initialFontFamily);
   const [fontSize, setFontSizeState] = useState<number>(initialFontSize);
   const [lineHeight, setLineHeightState] = useState<number>(initialLineHeight);
 
-  useEffect(() => {
-    applyAppearance(theme, accent, fontFamily, fontSize, lineHeight);
-  }, [theme, accent, fontFamily, fontSize, lineHeight]);
+  const resolvedTheme = useMemo(() => resolveTheme(theme, systemScheme), [theme, systemScheme]);
 
   useEffect(() => {
-    if (hasExplicitThemeRef.current) return;
+    applyAppearance(theme, accent, fontFamily, fontSize, lineHeight, systemScheme);
+  }, [theme, accent, fontFamily, fontSize, lineHeight, systemScheme]);
+
+  useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemScheme(mq.matches ? "dark" : "light");
     const onChange = (e: MediaQueryListEvent) => {
-      if (!hasExplicitThemeRef.current) {
-        setThemeState(e.matches ? "dark" : "light");
-      }
+      setSystemScheme(e.matches ? "dark" : "light");
     };
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
-    hasExplicitThemeRef.current = true;
     setThemeState(next);
   }, []);
 
@@ -119,14 +128,15 @@ export function AppearanceProvider({
   }, []);
 
   const resetToSystemTheme = useCallback(() => {
-    hasExplicitThemeRef.current = false;
-    setThemeState(detectSystemTheme());
+    setSystemScheme(detectSystemScheme());
+    setThemeState("system");
     setAccentState(DEFAULT_ACCENT);
   }, []);
 
   const value = useMemo<AppearanceContextValue>(
     () => ({
       theme,
+      resolvedTheme,
       accent,
       fontFamily,
       fontSize,
@@ -140,6 +150,7 @@ export function AppearanceProvider({
     }),
     [
       theme,
+      resolvedTheme,
       accent,
       fontFamily,
       fontSize,

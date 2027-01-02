@@ -28,7 +28,9 @@
 
 ## 2. 設計系統（Design Tokens）
 
-### 2.1 閱讀與介面主題（Theme Modes：Light / Dark / Sepia）
+### 2.1 閱讀與介面主題（Theme Modes：System / Light / Dark / Sepia）
+
+> 支援 `system`（跟隨作業系統 `prefers-color-scheme`，新帳號預設）、`light`、`dark`、`sepia` 共 4 種模式；未登入與 `system` 模式下會即時聯動作業系統深淺色切換。
 
 | Token | Light（未登入時跟隨系統 prefers-color-scheme） | Dark（深色夜間） | Sepia（護眼紙色） | 用途 |
 |---|---|---|---|---|
@@ -132,7 +134,7 @@ Siftleaf
    - `Toggle` / `Slider`（閱讀器字級、行距、主題選擇器）
 2. **業務元件（Domain Components）**：
    - `BookCard`（書庫列表卡片：書名、作者、格式 Badge `EPUB`/`PDF`、視覺化進度條、狀態切換與防誤刪二次確認）
-   - `ReaderAppearancePopover`（閱讀器頂部工具列「Aa」彈出選單：即時切換 4 色強調色（預設鼠尾草綠）、Light/Dark/Sepia 中文主題色票、無襯線/明體字體、字級 `14–28px`、行距 `1.4–2.2`、欄寬、段落間距、對齊與字距，並附重設排版）
+   - `ReaderAppearancePopover`（閱讀器頂部工具列「Aa」彈出選單：即時切換 4 色強調色（預設鼠尾草綠）、跟隨系統/淺色/深色/暖紙 中文主題色票、無襯線/明體字體、字級 `14–28px`、行距 `1.4–2.2`、欄寬、段落間距、對齊與字距，並附重設排版）
    - `HighlightToolbar`（選字浮動工具列，EPUB 與電子版 PDF 共用：5 色語意圓點、AI 解釋／翻譯／自訂提問）
    - `NoteItemCard`（側欄筆記卡：左側色條、原文引用或 PDF 截圖縮圖、點擊跳轉原文、就地編輯心得與換色、刪除確認）
    - `PdfCropOverlay`（PDF 區域框選截圖遮罩與確認工具列）

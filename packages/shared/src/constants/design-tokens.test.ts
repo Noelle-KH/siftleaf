@@ -14,9 +14,9 @@ import {
 } from "../schemas/common.js";
 
 describe("design-tokens constants", () => {
-  it("defines the 3 theme modes with light as default", () => {
-    expect(THEME_MODES).toEqual(["light", "dark", "sepia"]);
-    expect(DEFAULT_THEME).toBe("light");
+  it("defines the 4 theme modes with system as default", () => {
+    expect(THEME_MODES).toEqual(["system", "light", "dark", "sepia"]);
+    expect(DEFAULT_THEME).toBe("system");
   });
 
   it("defines the 4 accent color modes with sage as default", () => {

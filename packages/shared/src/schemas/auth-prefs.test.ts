@@ -31,7 +31,7 @@ describe("M1 auth & preferences shared schemas", () => {
 
   it("provides valid default user preferences", () => {
     const parsed = UserPreferencesSchema.parse(DEFAULT_USER_PREFERENCES);
-    expect(parsed.theme).toBe("light");
+    expect(parsed.theme).toBe("system");
     expect(parsed.accentColor).toBe("sage");
     expect(parsed.fontFamily).toBe("sans");
     expect(parsed.fontSize).toBe(18);

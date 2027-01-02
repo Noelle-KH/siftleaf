@@ -1,6 +1,6 @@
-export const THEME_MODES = ["light", "dark", "sepia"] as const;
+export const THEME_MODES = ["system", "light", "dark", "sepia"] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
-export const DEFAULT_THEME: ThemeMode = "light";
+export const DEFAULT_THEME: ThemeMode = "system";
 
 export const ACCENT_MODES = ["blue", "amber", "sage", "mono"] as const;
 export type AccentMode = (typeof ACCENT_MODES)[number];

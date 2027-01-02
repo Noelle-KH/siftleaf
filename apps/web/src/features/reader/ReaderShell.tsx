@@ -30,6 +30,7 @@ import { HighlightToolbar } from "../annotations/HighlightToolbar";
 import { useReaderShortcuts } from "./useReaderShortcuts";
 
 const APPEARANCE_THEME_LABELS: Record<ThemeMode, string> = {
+  system: "跟隨系統",
   light: "淺色",
   dark: "深色",
   sepia: "暖紙",
@@ -578,6 +579,17 @@ export function ReaderShell({
       onToggleCheatsheet: () => setCheatsheetOpen((prev) => !prev),
       onPrevPage: readingMode === "paginated" ? goPrevChapter : undefined,
       onNextPage: readingMode === "paginated" ? goNextChapter : undefined,
+      onScrollBy: (deltaY: number, smooth = false) => {
+        const el = mainScrollRef.current;
+        if (!el) return;
+        if (typeof el.scrollBy === "function") {
+          el.scrollBy({ top: deltaY, behavior: smooth ? "smooth" : "auto" });
+        } else {
+          el.scrollTop += deltaY;
+        }
+      },
+      getPageScrollStep: () =>
+        Math.max(240, Math.round((mainScrollRef.current?.clientHeight || 600) * 0.85)),
     }),
     [leftOpen, rightOpen, format, pdfTextViewActive, readingMode, goPrevChapter, goNextChapter],
   );
@@ -1211,13 +1223,13 @@ export function ReaderShell({
               <span className="block" style={{ color: "var(--text-secondary)" }}>
                 主題
               </span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {THEME_MODES.map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     onClick={() => onUpdateAppearance({ theme: mode })}
-                    className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 border cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 border cursor-pointer whitespace-nowrap"
                     style={{
                       borderRadius: "var(--radius-sm)",
                       borderColor:
@@ -1233,7 +1245,7 @@ export function ReaderShell({
                     <span
                       className="w-2.5 h-2.5 rounded-full border shrink-0"
                       style={{
-                        backgroundColor: `var(--swatch-theme-${mode})`,
+                        background: `var(--swatch-theme-${mode})`,
                         borderColor: "var(--border-strong)",
                       }}
                       aria-hidden="true"
@@ -2197,6 +2209,8 @@ export function ReaderShell({
               </button>
             </div>
             <p>[ / ]：切換左側欄／右側欄</p>
+            <p>↑ / ↓：上下捲動閱讀頁面</p>
+            <p>Space / PageDown / PageUp：向下／向上翻屏捲動</p>
             <p>← / → 或 J / K：上一章／下一章</p>
             <p>F：切換極致專注模式</p>
             <p>S：PDF 區域截圖模式</p>

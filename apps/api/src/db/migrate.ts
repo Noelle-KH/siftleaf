@@ -20,7 +20,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)`,
   `CREATE TABLE IF NOT EXISTS user_preferences (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    theme TEXT NOT NULL DEFAULT 'light',
+    theme TEXT NOT NULL DEFAULT 'system',
     accent_color TEXT NOT NULL DEFAULT 'sage',
     font_family TEXT NOT NULL DEFAULT 'sans',
     reading_mode TEXT NOT NULL DEFAULT 'paginated',
